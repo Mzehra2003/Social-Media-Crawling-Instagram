@@ -1,0 +1,131 @@
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ COLLECTION RULES — read while collecting (Modules 1 and 2)              │
+# │                                                                         │
+# │ WHEN   Every crawl (instagram/3- main.py), before anything is saved.    │
+# │ WHY    Instagram is noisy. These rules decide what gets collected at    │
+# │        all, so only clean, relevant data enters the database.           │
+# │ WHAT   1. Banks: which banks to track, their accounts and names.        │
+# │        2. Noise rules: when a post by someone else counts as being      │
+# │           about a bank (e.g. "Adib" is also a first name).              │
+# │ NOTE   Changes apply from the next crawl on; posts already collected    │
+# │        stay as they are. No code changes needed.                        │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+# ⚠️ Put quotes around: words YAML reads as true/false ("off", "on", "yes",
+#   "no"), anything with % or #, and Arabic. When in doubt, use quotes.
+#
+# Matching: English is case-insensitive and matches whole words (plurals too);
+# Arabic spelling variants (أ/إ/آ → ا, ة → ه, ى → ي, diacritics) and fancy
+# Unicode letters (𝐀𝐃𝐈𝐁) are smoothed out, so one spelling covers the others.
+
+
+# =========================================================
+# 1. BANKS — add a bank by adding an entry
+# =========================================================
+#   id         short unique name, used in folders and the database
+#   name       full bank name
+#   country, region, timezone, languages   for scaling to more banks
+#   active     false = skip without deleting
+#   instagram:
+#     handle         username without @ (verify on the bank's own website —
+#                    banks attract impersonator accounts)
+#     stories        collect stories (default true)
+#     own_accounts   the bank's other accounts (country, sub-brands) —
+#                    never counted as "posts by others"
+#     mentions:      posts by other users about the bank
+#       search        Instagram searches (hashtags work; "@name" doesn't)
+#       words         names of the bank; a post counts if it tags the bank
+#                     or uses one of these ("#fab" is mostly "fabulous", so
+#                     FAB uses its full name)
+#       common_words  names that are also first names or everyday words
+#                     ("Adib") — count only with a word from section 2
+# Main UAE accounts only; country, careers and customer-care accounts excluded.
+# Handles verified 2026-10-26 against each bank's own website.
+# =========================================================
+banks:
+  - id: adib
+    name: Abu Dhabi Islamic Bank
+    country: AE
+    region: MENA
+    timezone: Asia/Dubai
+    languages: [en, ar]
+    active: true
+    instagram:
+      handle: adib_bank          # from adib.ae
+      stories: true
+      own_accounts: [adibegypt]
+      mentions:
+        search: ["#adib"]
+        words: [abu dhabi islamic bank, adib bank, "مصرف أبوظبي الإسلامي"]
+        common_words: [adib, "أديب"]
+
+  - id: emirates_nbd
+    name: Emirates NBD
+    country: AE
+    region: MENA
+    timezone: Asia/Dubai
+    languages: [en, ar]
+    active: true
+    instagram:
+      handle: emiratesnbd_ae     # from emiratesnbd.com
+      stories: true
+      own_accounts: [emiratesnbd_egy]
+      mentions:
+        search: ["#emiratesnbd"]
+        words: [emirates nbd, emiratesnbd, enbd, "الإمارات دبي الوطني"]
+
+  - id: fab
+    name: First Abu Dhabi Bank
+    country: AE
+    region: MENA
+    timezone: Asia/Dubai
+    languages: [en, ar]
+    active: true
+    instagram:
+      handle: fabconnects        # from bankfab.com
+      stories: true
+      mentions:
+        search: ["#firstabudhabibank"]
+        words: [first abu dhabi bank, first abudhabi bank, firstabudhabibank, "بنك أبوظبي الأول"]
+
+  - id: mashreq
+    name: Mashreq
+    country: AE
+    region: MENA
+    timezone: Asia/Dubai
+    languages: [en, ar]
+    active: true
+    instagram:
+      handle: mashreq            # from mashreq.com
+      stories: true
+      own_accounts: [mashreqneo, mashreqpakistan, mashreqegypt, mashreqbank_egypt, mashreqbankqatar]
+      mentions:
+        search: ["#mashreq"]
+        words: [mashreq, "بنك المشرق"]
+        common_words: ["المشرق"]
+
+  - id: adcb
+    name: Abu Dhabi Commercial Bank
+    country: AE
+    region: MENA
+    timezone: Asia/Dubai
+    languages: [en, ar]
+    active: true
+    instagram:
+      handle: adcb               # listed on adcb.com
+      stories: true
+      mentions:
+        search: ["#adcb"]
+        words: [adcb, abu dhabi commercial bank, "بنك أبوظبي التجاري"]
+
+
+# =========================================================
+# 2. NOISE RULES — posts by others
+# =========================================================
+# A bank named only by a common word ("Adib") needs a banking or UAE word in
+# the post; a bank named only in hashtags (#adcb on a metro photo) needs a
+# banking word. Posts by the bank's own accounts never count.
+# =========================================================
+mention_context:
+  banking: [bank, banking, card, account, finance, financing, mortgage, loan, cashback, profit, stock, investor, branch, atm, salary, deposit, payment, "بنك", "مصرف", "بطاقة", "حساب", "تمويل", "قرض", "أرباح", "سهم", "فرع"]
+  uae: [uae, abu dhabi, dubai, al ain, emirates, emirati, "الإمارات", "أبوظبي", "دبي", "العين"]

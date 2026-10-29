@@ -1,0 +1,14 @@
+playwright
+requests
+pyyaml
+python-dotenv
+openpyxl
+
+# analysis (reading text in images / video scenes, speech in videos)
+easyocr
+opencv-python
+faster-whisper
+av<19              # faster-whisper 1.2 can't open audio with av 19
+
+# analysis (English + Arabic text tables: Claude Haiku translation)
+anthropic

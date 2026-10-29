@@ -1,0 +1,164 @@
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ LABEL RULES — read after collecting (the analysis step)                 │
+# │                                                                         │
+# │ WHEN   Every run, right after collection (3- main.py does it).          │
+# │        Can also run on its own: see 6- analysis/1- README.md.           │
+# │ WHY    Turns collected posts into structured intel: campaign type,      │
+# │        products, offers, customer segments, calls to action, and the    │
+# │        questions customers ask in comments.                             │
+# │ WHAT   Keyword lists, English + Arabic, one list per label; and a       │
+# │        glossary of banking terms for the Arabic ↔ English translation.  │
+# │ NOTE   Changes apply to ALL posts, past ones too, on the next run —     │
+# │        nothing needs re-collecting. No code changes needed.             │
+# │        After editing, run the tests in "10- initial tests/".            │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+# ⚠️ Put quotes around: words YAML reads as true/false ("off", "on", "yes",
+#   "no"), anything with % or #, and Arabic. When in doubt, use quotes.
+#
+# Matching: English is case-insensitive and matches whole words (plurals too);
+# Arabic spelling variants (أ/إ/آ → ا, ة → ه, ى → ي, diacritics) and fancy
+# Unicode letters (𝐀𝐃𝐈𝐁) are smoothed out, so one spelling covers the others.
+
+
+# =========================================================
+# LABELS — tags for each post (campaign type, product, offer, segment…)
+# =========================================================
+# Checked against the caption + the text read inside images/videos (+ story
+# links); comments are checked for questions. Add a keyword by adding it to a
+# list; add a new product / segment / type by adding a new name with its list.
+# =========================================================
+
+# ---------------------------------------------------------
+# BANKING PRODUCTS (a post can mention several)
+# ---------------------------------------------------------
+products:
+  credit card: [credit card, cashback card, rewards card, covered card, "card spend", "بطاقة ائتمان", "بطاقة الائتمان", "بطاقات الائتمان", "البطاقة الائتمانية", "بطاقة مغطاة", "البطاقة المغطاة"]
+  debit card: [debit card, "بطاقة الخصم", "بطاقة خصم"]
+  card (general): [card, "بطاقة", "بطاقتك"]
+  personal loan / finance: [personal loan, personal finance, loan, "قرض", "تمويل شخصي", "التمويل الشخصي"]
+  home finance / mortgage: [mortgage, home loan, home finance, off-plan, "تمويل عقاري", "التمويل العقاري", "تمويل المنازل", "قروض السكن", "قرض السكن"]
+  auto finance: [car loan, auto loan, auto finance, car finance, "تمويل السيارات", "تمويل سيارة"]
+  current / savings account: [account, savings, saving account, current account, "حساب", "حساب توفير", "حساب جاري", "الادخار"]
+  deposits: [deposit, fixed deposit, term deposit, "وديعة", "الوديعة", "ودائع"]
+  investment / trading: [invest, investing, investment, trading, stock, share price, share capital, listing, IPO, sukuk, gold bar, invest in gold, fund, "استثمار", "الاستثمار", "تداول", "اكتتاب", "الطرح العام", "صكوك"]
+  insurance / takaful: [insurance, takaful, protection plan, protection solutions, "تأمين", "تكافل", "حلول الحماية"]
+  payments / transfers: [transfer, remittance, payment, pay, instant payment, "Apple Pay", "Google Pay", Aani, "تحويل", "حوالة", "الدفع", "آني"]
+  instalments / buy now pay later: [instalment, installment, easy payment plan, payment plan, "بالتقسيط", "تقسيط", "دفعات"]
+  mobile / digital banking: [app, mobile banking, online banking, digital banking, digital account, fully digital, "التطبيق", "تطبيق", "الخدمات المصرفية الرقمية"]
+  business / SME banking: [business account, business current account, business banking, SME, corporate, working capital, trade finance, cash management, "الشركات", "الأعمال", "الشركات الصغيرة والمتوسطة"]
+  rewards / loyalty: [TouchPoints, Skywards, air miles, reward, reward points, loyalty points, "نقاط", "مكافآت", "أميال"]
+  Islamic banking: [Islamic banking, Islamic finance, Islamic savings, Islamic account, sharia, shariah, murabaha, ijarah, "المصرفية الإسلامية", "الصيرفة الإسلامية", "التمويل الإسلامي", "المرابحة", "مرابحة", "الإجارة", "شريعة", "الشريعة"]
+  wealth / private banking: [wealth, wealth management, private banking, priority banking, "إدارة الثروات", "الخدمات المصرفية الخاصة"]
+
+# ---------------------------------------------------------
+# CUSTOMER SEGMENTS
+# ---------------------------------------------------------
+segments:
+  Emiratis / nationals: [Emirati, UAE national, nationals, "مواطن", "المواطنين", "الإماراتيين", "الإماراتيات", "إماراتيا", "المرأة الإماراتية", "الشباب الإماراتي", "الكفاءات الوطنية"]
+  youth / students: [youth, young, student, university, graduate, academic, "الشباب", "طلاب", "الطلاب", "الجامعة"]
+  children / families: [kid, children, family, families, parent, "الأطفال", "الأسرة", "العائلة", "أطفال"]
+  women: [women, woman, ladies, "المرأة", "النساء", "السيدات"]
+  SMEs / business owners: [SME, entrepreneur, business owner, startup, founder, "رواد الأعمال", "الشركات الصغيرة"]
+  corporate / institutional: [corporate, institutional, government, "المؤسسات", "الحكومية"]
+  premium / private / wealth: [premium, private banking, private client, ADCB Private, FAB Private, priority, elite, wealth, high net worth, "النخبة", "كبار العملاء"]
+  salaried / salary transfer: [salary transfer, salaried, salary, payroll, "تحويل الراتب", "الراتب"]
+  expats / residents: [expat, resident, "المقيمين", "المقيم"]
+  senior citizens: [senior citizen, retiree, retirement, "كبار المواطنين", "المتقاعدين"]
+  people of determination: [people of determination, "أصحاب الهمم"]
+  homebuyers: [homeowner, homebuyer, home buyer, "own your home", "dream home", "امتلاك منزلك", "منزل الأحلام"]
+  travellers: [travel, traveller, traveler, holiday, "السفر", "المسافرين"]
+
+# ---------------------------------------------------------
+# CAMPAIGN TYPES — scored by matches; ties go to the type listed first.
+# Two more types are set by rule, not keywords (see 6- analysis/1- README.md):
+#   promotion / offer  — always first when the post has an offer with numbers
+#   product promotion  — a post about a product, when nothing else matched
+# ---------------------------------------------------------
+campaign_types:
+  product launch: [introducing, introduce, launch, now available, now live, you can now, market-first, "first-of-its-kind", "نقدم", "نقدّم", "إطلاق", "أطلق", "تطلق", "متاح الآن", "لأول مرة", "يمكنك الآن"]
+  promotion / offer: [offer, cashback, discount, "% off", save, "for free", "free of charge", complimentary, win, prize, draw, giveaway, bonus, reward, deal, smartdeals, earn, "p.a.", "pay with", exclusive access, pre-sale, promo code, "use code", "enter the code", participating outlets, "عرض خاص", "عرض حصري", "عروض", "خصم", "استرداد نقدي", "مجانا", "اربح", "جوائز", "سحب", "مكافأة", "حصري"]
+  financial results / corporate news: [results, profit, net profit, revenue, earnings, "9M", Q1, Q2, Q3, Q4, quarter, first half, financial performance, rating, ranked, award, agreement, MoU, partnership, acquisition, bond, issuance, priced, shareholders, capital increase, relocation, appointed, appointment, pleased to welcome, delighted to welcome, welcoming, new branch, inaugural, press release, statement, ranking, brand value, most valuable, collaboration, "أرباح", "صافي الأرباح", "النتائج", "جائزة", "اتفاقية", "مذكرة تفاهم", "شراكة", "سندات", "إصدار", "المساهمين", "رأس مال", "تعيين", "فرع جديد"]
+  event / sponsorship: [sponsor, sponsorship, event, evening, hosted, guest, gathering, summit, conference, exhibition, participation, showcase, reception, breakfast, festival, race, tournament, circuit, club, victory, champion, national team, cycling, tour, supported by, official partner, "Grand Prix", AbuDhabiGP, "official banking partner", "راعي", "رعاية", "فعالية", "مؤتمر", "معرض", "بطولة", "مهرجان", "نادي", "فوز", "منتخب", "طواف", "الدراجات", "الشريك الرسمي"]
+  thought leadership / market insights: [macro, economy, economic, market outlook, markets outlook, market update, global markets update, outlook, insight, interview, panel, keynote, article, op-ed, episode, podcast, volatility, liquidity, inflation, interest rates, "The Banker", Forbes, Bloomberg, "مقابلة", "حلقة", "الاقتصاد", "توقعات الأسواق", "أداء الأسواق", "رؤى", "التضخم"]
+  CSR / community: [community, CSR, charity, donate, donation, volunteer, sustainability, sustainable, climate, emission, carbon, environment, green, health, awareness, screening, pink, "breast cancer", empower, empowerment, initiative, "تمكين", "مبادرة", "المجتمع", "تبرع", "خيري", "الاستدامة", "مستدامة", "المناخ", "البيئة", "الكربون", "التوعية", "الصحة"]
+  festive / national occasion: [Eid, Ramadan, Jummah, "National Day", "Flag Day", "Commemoration Day", "Women's Day", "Mother's Day", Diwali, "New Year", "Father's Day", condolences, Union, celebrate, "يوم المرأة", "يوم الأم", "عيد", "رمضان", "اليوم الوطني", "يوم العلم", "يوم الشهيد", "نحتفل", "جمعة مباركة", "اللهم", "سورة", "كل عام", "تعازي", "التعازي", "المرأة الإماراتية"]
+  customer education / fraud awareness: [fraud, scam, phishing, security, protect yourself, protect your, tip, "how to", learn, financial literacy, compounding, sharia principles, "did you know", "what is", "why do", rule, "Money Smart", "احتيال", "الاحتيال", "احذر", "احم نفسك", "حماية بياناتك", "نصائح", "الثقافة المالية", "أحكام الشريعة", "هل تعلم", "ما هي", "القواعد", "موني سمارت"]
+  recruitment / employer brand: [hiring, career, join our team, our team, joined us, vacancy, internship, graduate programme, "وظائف", "انضم إلى فريقنا", "التوظيف", "فريقنا"]
+
+# ---------------------------------------------------------
+# CALL TO ACTION — phrases asking the customer to do something
+# ---------------------------------------------------------
+cta:
+  - apply now
+  - apply today
+  - apply via
+  - apply through
+  - apply online
+  - download
+  - visit
+  - call
+  - sign up
+  - register
+  - book
+  - learn more
+  - discover more
+  - find out more
+  - tap the link
+  - link in bio
+  - click the link
+  - open an account
+  - get yours
+  - shop now
+  - subscribe
+  - "قدم الآن"
+  - "قدّم الآن"
+  - "تقدم"
+  - "حمل التطبيق"
+  - "حمّل"
+  - "سجل"
+  - "سجّل"
+  - "اعرف المزيد"
+  - "اكتشف المزيد"
+  - "زوروا"
+  - "تفضل بزيارة"
+  - "اتصل"
+  - "افتح حسابك"
+  - "الرابط في البايو"
+
+# words that, next to a number, make it an offer (cashback, discount, …)
+offer_words: [cashback, discount, "off", save, earn, "p.a.", per annum, free, bonus, win, prize, reward, rewards, points, miles, TouchPoints, waiver, waived, rate, "0%", instalment, "استرداد", "خصم", "مجانا", "اربح", "جائزة", "مكافأة", "نقاط", "إعفاء", "بدون"]
+
+# "NOT THIS": a sentence with any of these words is never counted as an offer,
+# however many numbers it has (profit results, IPO / share listings, ratings…)
+not_offer_words: [profit, profits, net profit, revenue, earnings, results, IPO, share capital, shares, listing, dividend, dividends, rating, ranked, YoY, "year-on-year", "أرباح", "الأرباح", "الإيرادات", "النتائج", "اكتتاب", "الاكتتاب", "رأس مال", "رأس المال", "إدراج", "توزيعات"]
+
+# words that mark an end date ("valid until 31/10/2026")
+validity_words: [valid until, valid till, valid through, until, till, ends, ending, expires, offer ends, "حتى", "ساري حتى", "صالح حتى", "ينتهي"]
+
+# ---------------------------------------------------------
+# CUSTOMER QUESTIONS (in comments)
+# ---------------------------------------------------------
+question: [how, what, when, where, which, can i, can you, is it, is there, does, do you, eligible, "?", "هل", "كيف", "متى", "وين", "أين", "ليش", "لماذا", "شو", "كم", "؟"]
+
+
+# =========================================================
+# TRANSLATION GLOSSARY — banking terms Haiku must translate this way
+# =========================================================
+# Used by the English + Arabic text tables (6- analysis/3- code/2- text_tables.py).
+# Add a term whenever the translation review finds a wrong one.
+# Arabic: English  (plurals and other forms are handled by Haiku)
+# =========================================================
+translation_glossary:
+  "بطاقة مغطاة": covered card (Islamic credit card), not "secured card"
+  "السموحة منك": we apologise (not "you're welcome")
+  "تكافل": takaful (Islamic insurance)
+  "مرابحة": murabaha
+  "إجارة": ijarah
+  "صكوك": sukuk
+  "معدل الربح": profit rate (Islamic banking), not interest
+  "تمويل": finance (not "loan")
+  "التمويل العقاري": home finance
+  "التمويل الشخصي": personal finance
+  "استرداد نقدي": cashback
+  "الزكاة": zakat

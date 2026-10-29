@@ -1,0 +1,717 @@
+# =========================================================
+# STORE — the shared database both modules write to
+# =========================================================
+# - posts are keyed by shortcode → re-running never duplicates
+# - merge rules: API values win; browser only fills empty fields
+# - runs table records every collection attempt (health + gaps)
+# - find_gaps() tells Module 2 exactly what is missing
+#
+# SQLite now; the same SQL moves to Postgres later.
+# =========================================================
+import sqlite3
+from datetime import datetime, timedelta, timezone
+
+import config
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS posts (
+    shortcode         TEXT PRIMARY KEY,   -- stories use "story_<id>"
+    bank_id           TEXT NOT NULL,
+    instagram_id      TEXT,
+    kind              TEXT,               -- image / video / reel / carousel / story
+    posted_at_utc     TEXT,
+    expires_at_utc    TEXT,               -- stories only
+    caption           TEXT,
+    likes             INTEGER,            -- latest value (history: engagement table)
+    comments          INTEGER,            -- latest comment COUNT (text: comments table)
+    views             INTEGER,            -- reels/videos, from the API
+    reposts           INTEGER,            -- from the browser
+    extras            TEXT,               -- JSON: links, mentions, hashtags, shared posts, collaborators
+    source            TEXT,               -- who supplied the core fields: api / browser
+    sources           TEXT,               -- every collector that has seen it: "api,browser"
+    first_seen_utc    TEXT,
+    last_updated_utc  TEXT,
+    comments_checked_at_utc TEXT          -- last time comment text was collected
+);
+
+-- engagement over time: one row each time a post's numbers are read
+CREATE TABLE IF NOT EXISTS engagement (
+    shortcode         TEXT NOT NULL,
+    collected_at_utc  TEXT NOT NULL,
+    source            TEXT,               -- api / browser
+    likes             INTEGER,
+    comments          INTEGER,
+    views             INTEGER,
+    reposts           INTEGER
+);
+
+-- comment text (customer responses), incl. replies and the bank's own answers
+CREATE TABLE IF NOT EXISTS comments (
+    comment_id        TEXT PRIMARY KEY,
+    shortcode         TEXT NOT NULL,
+    bank_id           TEXT NOT NULL,
+    parent_id         TEXT,               -- set for replies
+    username          TEXT,
+    text              TEXT,
+    created_at_utc    TEXT,
+    likes             INTEGER,
+    replies           INTEGER,
+    is_bank           INTEGER,            -- 1 = written by the bank itself
+    collected_at_utc  TEXT
+);
+
+-- mentions: posts by OTHER users about a bank (browser: search + Tagged tab).
+-- Only posts that pass the noise rules (pipeline/mention_filter.py) are saved.
+CREATE TABLE IF NOT EXISTS mentions (
+    shortcode         TEXT NOT NULL,
+    bank_id           TEXT NOT NULL,      -- the bank the post is about
+    author            TEXT,               -- who posted it
+    found_via         TEXT,               -- search / tagged
+    kind              TEXT,               -- image / video / reel / carousel
+    posted_at_utc     TEXT,
+    caption           TEXT,
+    likes             INTEGER,
+    comments          INTEGER,
+    first_seen_utc    TEXT,
+    last_seen_utc     TEXT,
+    PRIMARY KEY (shortcode, bank_id)
+);
+
+-- ANALYSIS (after collection) — text read from inside each image / video,
+-- one row per media item; never changes the collected data
+CREATE TABLE IF NOT EXISTS media_text (
+    shortcode         TEXT NOT NULL,
+    position          INTEGER NOT NULL,   -- same as media.position
+    media_type        TEXT,               -- image / video
+    frames_read       INTEGER,            -- 1 for images; video frames read
+    text              TEXT,               -- clean text: lines read with enough confidence
+    lines_json        TEXT,               -- EVERY line read, with confidence (and frame) — for checking
+    scenes_json       TEXT,               -- videos: JSON list of scenes {at_s, screenshot, text, description}
+    speech            TEXT,               -- videos: what is said (speech-to-text); '' = no speech
+    speech_language   TEXT,               -- videos: language detected in the speech (ar / en …)
+    status            TEXT,               -- ok / failed (retried next run) / unreadable (given up)
+    notes             TEXT,               -- why: "no sound track", "only filler words", the error…
+    attempts          INTEGER,            -- failed attempts so far
+    tool              TEXT,               -- e.g. "easyocr 1.7.2 ar+en"
+    processed_at_utc  TEXT,
+    PRIMARY KEY (shortcode, position)
+);
+
+-- ANALYSIS — intel per post / story (the LinkedIn prototype's fields), rebuilt every run
+-- from caption + text in media + story links; JSON columns hold lists
+CREATE TABLE IF NOT EXISTS intel (
+    shortcode         TEXT PRIMARY KEY,
+    bank_id           TEXT NOT NULL,
+    kind              TEXT,
+    campaign_type     TEXT,               -- the main one
+    campaign_types    TEXT,               -- JSON: every type matched, best first
+    products          TEXT,               -- JSON
+    offers            TEXT,               -- JSON: the sentences / lines that state an offer
+    amounts           TEXT,               -- JSON: "AED 800", "15%", "24 million TouchPoints"
+    cta               TEXT,               -- JSON: call-to-action phrases
+    links             TEXT,               -- JSON: web links (story links, links in text)
+    segments          TEXT,               -- JSON: customer segments
+    partners          TEXT,               -- JSON: @mentions and collaborators
+    valid_until       TEXT,               -- JSON: end dates mentioned near "valid until"
+    language          TEXT,               -- en / ar / en+ar
+    key_message       TEXT,               -- first sentence of the caption (or of the media text)
+    summary           TEXT,               -- one line built from the fields above
+    evidence          TEXT,               -- JSON: which keywords matched, and where
+    used_media_text   INTEGER,            -- 1 = text read inside images/video was available
+    method            TEXT,               -- e.g. "rules v1 (2- label_rules.yaml)"
+    processed_at_utc  TEXT
+);
+
+-- ANALYSIS — what customers say in the comments of each post, and how the bank responds
+CREATE TABLE IF NOT EXISTS comment_insights (
+    shortcode            TEXT PRIMARY KEY,
+    bank_id              TEXT NOT NULL,
+    comments_analysed    INTEGER,         -- customer comments (the bank's own excluded)
+    questions            INTEGER,         -- customer questions
+    tags_only            INTEGER,         -- only @mentions (giveaway entries, tagging friends)
+    topics               TEXT,            -- JSON: products customers bring up, with counts
+    bank_replies         INTEGER,
+    questions_answered   INTEGER,         -- questions the bank replied to
+    examples             TEXT,            -- JSON: a few customer questions, verbatim
+    method               TEXT,
+    processed_at_utc     TEXT
+);
+
+-- ANALYSIS — what each post by another user is about
+CREATE TABLE IF NOT EXISTS mention_insights (
+    shortcode         TEXT NOT NULL,
+    bank_id           TEXT NOT NULL,
+    products          TEXT,               -- JSON
+    offers            TEXT,               -- JSON
+    segments          TEXT,               -- JSON
+    key_message       TEXT,
+    method            TEXT,
+    processed_at_utc  TEXT,
+    PRIMARY KEY (shortcode, bank_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_engagement ON engagement (shortcode, collected_at_utc);
+CREATE INDEX IF NOT EXISTS idx_comments_post ON comments (shortcode);
+
+CREATE TABLE IF NOT EXISTS media (
+    shortcode      TEXT NOT NULL,
+    position       INTEGER NOT NULL,      -- slide number (carousels)
+    type           TEXT,                  -- image / video
+    url            TEXT,
+    thumbnail_url  TEXT,
+    local_path     TEXT,                  -- relative to 8- data/
+    missing        INTEGER DEFAULT 0,     -- 1 = video exists but no file → browser gap
+    source         TEXT,
+    PRIMARY KEY (shortcode, position)
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    bank_id          TEXT,
+    collector        TEXT,                -- api / browser
+    task             TEXT,                -- profile / stories / post
+    started_at_utc   TEXT,
+    finished_at_utc  TEXT,
+    items_found      INTEGER,
+    ok               INTEGER,
+    error            TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_posts_bank ON posts (bank_id, posted_at_utc);
+CREATE INDEX IF NOT EXISTS idx_runs_lookup ON runs (bank_id, collector, task, started_at_utc);
+"""
+
+# ANALYSIS — every piece of text, in English (text_en) and in Arabic (text_ar): captions, text in
+# images, video scenes, video speech, comments, posts by others. The two tables have the same rows
+# and columns except the text column (text_eng / text_ar). One row per piece per run, so each run
+# is a full snapshot.
+TEXT_TABLE = """
+CREATE TABLE IF NOT EXISTS {table} (
+    run_id            TEXT NOT NULL,      -- when the run started (UTC): one snapshot per run
+    post_id           TEXT NOT NULL,      -- Instagram shortcode
+    bank_id           TEXT NOT NULL,
+    source            TEXT NOT NULL,      -- caption / image_text / video_scene / video_speech /
+                                          -- comment / mention_caption
+    item_ref          TEXT NOT NULL,      -- image position, scene "1@4.0s", comment_id; '' for captions
+    author            TEXT,               -- who wrote it
+    is_bank           INTEGER,            -- 1 = written by the bank
+    {column}          TEXT,               -- the text; NULL = awaiting translation
+    original_language TEXT,               -- en / ar / mixed / none (no words, e.g. only emojis)
+    text_origin       TEXT,               -- where this text comes from: original (as written) /
+                                          -- bank_version (the bank's own version in a bilingual
+                                          -- text) / translated (by translation_model)
+    translation_model TEXT,
+    posted_at_utc     TEXT,               -- when it was posted (comments: when written)
+    collected_at_utc  TEXT,               -- when it was fetched
+    metadata          TEXT,               -- JSON snapshot at this run: likes, comments, views, reposts, link…
+    source_hash       TEXT,               -- fingerprint of the original text: same text → translated once
+    PRIMARY KEY (run_id, post_id, bank_id, source, item_ref)
+);
+"""
+
+TEXT_TABLES = {"text_en": "text_eng", "text_ar": "text_ar"}
+
+POST_FIELDS = (
+    "instagram_id",
+    "kind",
+    "posted_at_utc",
+    "expires_at_utc",
+    "caption",
+    "likes",
+    "comments",
+    "extras",
+    "views",
+    "reposts",
+)
+
+ENGAGEMENT_FIELDS = ("likes", "comments", "views", "reposts")
+
+MEDIA_FIELDS = ("type", "url", "thumbnail_url", "local_path")
+
+
+def utcnow():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def is_empty(value):
+    return value is None or value == ""
+
+
+class Store:
+
+    def __init__(self, db_path=config.DB_PATH):
+
+        # both collectors write at the same time → wait for each other's writes,
+        # and use WAL so readers and a writer don't block each other
+        self.db = sqlite3.connect(db_path, timeout=60)
+
+        self.db.execute("PRAGMA journal_mode=WAL")
+
+        self.db.row_factory = sqlite3.Row
+
+        self.db.executescript(SCHEMA)
+
+        for table, column in TEXT_TABLES.items():
+            self.db.executescript(TEXT_TABLE.format(table=table, column=column))
+
+        self._add_missing_columns()
+
+    def _add_missing_columns(self):
+        """Upgrade databases created before a column was added (keeps existing data)."""
+
+        for table, column, kind in (
+            ("posts", "extras", "TEXT"),
+            ("posts", "views", "INTEGER"),
+            ("posts", "reposts", "INTEGER"),
+            ("posts", "comments_checked_at_utc", "TEXT"),
+            ("media_text", "scenes_json", "TEXT"),
+            ("media_text", "speech", "TEXT"),
+            ("media_text", "speech_language", "TEXT"),
+            ("media_text", "status", "TEXT"),
+            ("media_text", "notes", "TEXT"),
+            ("media_text", "attempts", "INTEGER"),
+        ):
+            if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+        self.db.commit()
+
+    def close(self):
+        self.db.close()
+
+    # =====================================================
+    # SAVE A POST (insert or merge)
+    # =====================================================
+    def upsert(self, record):
+        """Save one standard post record. Safe to call any number of times."""
+
+        shortcode = record["shortcode"]
+
+        source = record["source"]
+
+        now = utcnow()
+
+        current = self.db.execute(
+            "SELECT * FROM posts WHERE shortcode = ?", (shortcode,)
+        ).fetchone()
+
+        if current is None:
+
+            self.db.execute(
+                """INSERT INTO posts (shortcode, bank_id, instagram_id, kind,
+                       posted_at_utc, expires_at_utc, caption, likes, comments,
+                       extras, views, reposts, source, sources, first_seen_utc, last_updated_utc)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    shortcode,
+                    record["bank_id"],
+                    *(record.get(f) for f in POST_FIELDS),
+                    source,
+                    source,
+                    now,
+                    now,
+                ),
+            )
+
+        else:
+
+            updates = {}
+
+            for field in POST_FIELDS:
+
+                new = record.get(field)
+
+                if is_empty(new):
+                    continue
+
+                # merge rule: API wins; browser only fills empty fields —
+                # except engagement numbers, which the browser keeps up to date
+                # when it's the only source (reposts always; others if no API data)
+                browser_owns_number = field in ENGAGEMENT_FIELDS and (
+                    field == "reposts" or "api" not in (current["sources"] or "")
+                )
+
+                if source == "api" or is_empty(current[field]) or browser_owns_number:
+                    updates[field] = new
+
+            if source == "api":
+                updates["source"] = "api"
+
+            seen_by = set((current["sources"] or "").split(",")) - {""}
+
+            updates["sources"] = ",".join(sorted(seen_by | {source}))
+
+            updates["last_updated_utc"] = now
+
+            assignments = ", ".join(f"{k} = ?" for k in updates)
+
+            self.db.execute(
+                f"UPDATE posts SET {assignments} WHERE shortcode = ?",
+                (*updates.values(), shortcode),
+            )
+
+        for position, item in enumerate(record.get("media") or []):
+            self._upsert_media(shortcode, position, item, source)
+
+        # engagement history: keep every reading, never overwrite
+        if record.get("kind") != "story" and any(
+            record.get(f) is not None for f in ENGAGEMENT_FIELDS
+        ):
+            self.db.execute(
+                """INSERT INTO engagement (shortcode, collected_at_utc, source,
+                       likes, comments, views, reposts)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (shortcode, now, source, *(record.get(f) for f in ENGAGEMENT_FIELDS)),
+            )
+
+        self.db.commit()
+
+    # =====================================================
+    # COMMENTS
+    # =====================================================
+    def save_comments(self, shortcode, bank_id, comments):
+        """Save comment text (insert or update likes/replies). Returns how many are new."""
+
+        now = utcnow()
+
+        new = 0
+
+        for c in comments:
+
+            exists = self.db.execute(
+                "SELECT 1 FROM comments WHERE comment_id = ?", (c["comment_id"],)
+            ).fetchone()
+
+            if exists:
+                self.db.execute(
+                    "UPDATE comments SET likes = ?, replies = ?, collected_at_utc = ? WHERE comment_id = ?",
+                    (c.get("likes"), c.get("replies"), now, c["comment_id"]),
+                )
+            else:
+                new += 1
+                self.db.execute(
+                    """INSERT INTO comments (comment_id, shortcode, bank_id, parent_id, username,
+                           text, created_at_utc, likes, replies, is_bank, collected_at_utc)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (c["comment_id"], shortcode, bank_id, c.get("parent_id"), c.get("username"),
+                     c.get("text"), c.get("created_at_utc"), c.get("likes"), c.get("replies"),
+                     int(bool(c.get("is_bank"))), now),
+                )
+
+        self.db.execute(
+            "UPDATE posts SET comments_checked_at_utc = ? WHERE shortcode = ?", (now, shortcode)
+        )
+
+        self.db.commit()
+
+        return new
+
+    # =====================================================
+    # MENTIONS (posts by other users about a bank)
+    # =====================================================
+    def save_mentions(self, mentions):
+        """Insert new posts by others; for known ones refresh the numbers (and fill a missing date)."""
+
+        now = utcnow()
+
+        new = 0
+
+        for m in mentions:
+
+            exists = self.db.execute(
+                "SELECT 1 FROM mentions WHERE shortcode = ? AND bank_id = ?", (m["shortcode"], m["bank_id"])
+            ).fetchone()
+
+            if exists:
+                self.db.execute(
+                    """UPDATE mentions SET likes = COALESCE(?, likes), comments = COALESCE(?, comments),
+                           posted_at_utc = COALESCE(posted_at_utc, ?), last_seen_utc = ?
+                       WHERE shortcode = ? AND bank_id = ?""",
+                    (m["likes"], m["comments"], m["posted_at_utc"], now, m["shortcode"], m["bank_id"]),
+                )
+            else:
+                new += 1
+                self.db.execute(
+                    """INSERT INTO mentions (shortcode, bank_id, author, found_via, kind, posted_at_utc,
+                           caption, likes, comments, first_seen_utc, last_seen_utc)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (m["shortcode"], m["bank_id"], m["author"], m["found_via"], m["kind"],
+                     m["posted_at_utc"], m["caption"], m["likes"], m["comments"], now, now),
+                )
+
+        self.db.commit()
+
+        return new
+
+    def posts_needing_comments(self, bank_ids):
+        """
+        Posts whose comment text should be collected now:
+        - has comments, and is between COMMENTS_FIRST_AFTER_DAYS and ENGAGEMENT_TRACK_DAYS old
+        - never checked, or checked once early and now old enough for the final check
+        Newest first.
+        """
+
+        now = datetime.now(timezone.utc)
+
+        first_after = (now - timedelta(days=config.COMMENTS_FIRST_AFTER_DAYS)).isoformat()
+
+        final_after = timedelta(days=config.COMMENTS_FINAL_AFTER_DAYS)
+
+        oldest = (now - timedelta(days=config.ENGAGEMENT_TRACK_DAYS)).isoformat()
+
+        rows = self.db.execute(
+            """SELECT shortcode, bank_id, posted_at_utc, comments_checked_at_utc FROM posts
+               WHERE kind != 'story' AND comments > 0
+                 AND posted_at_utc <= ? AND posted_at_utc >= ?
+               ORDER BY posted_at_utc DESC""",
+            (first_after, oldest),
+        ).fetchall()
+
+        due = []
+
+        for r in rows:
+
+            if r["bank_id"] not in bank_ids:
+                continue
+
+            checked = r["comments_checked_at_utc"]
+
+            if checked is None:
+                due.append(dict(r))
+                continue
+
+            final_due_at = datetime.fromisoformat(r["posted_at_utc"]) + final_after
+
+            if datetime.fromisoformat(checked) < final_due_at <= now:
+                due.append(dict(r))
+
+        return due
+
+    def _upsert_media(self, shortcode, position, item, source):
+
+        current = self.db.execute(
+            "SELECT * FROM media WHERE shortcode = ? AND position = ?",
+            (shortcode, position),
+        ).fetchone()
+
+        merged = dict(current) if current else {}
+
+        contributed = current is None
+
+        for field in MEDIA_FIELDS:
+
+            new = item.get(field)
+
+            if is_empty(new):
+                continue
+
+            if source == "api" or is_empty(merged.get(field)):
+                merged[field] = new
+                contributed = True
+
+        # record every collector that supplied something for this item
+        seen_by = set((merged.get("source") or "").split(",")) - {""}
+
+        if contributed:
+            seen_by.add(source)
+
+        media_source = ",".join(sorted(seen_by))
+
+        # a video with neither a link nor a saved file is a gap for Module 2
+        missing = int(
+            merged.get("type") == "video"
+            and is_empty(merged.get("url"))
+            and is_empty(merged.get("local_path"))
+        )
+
+        self.db.execute(
+            """INSERT INTO media (shortcode, position, type, url, thumbnail_url,
+                   local_path, missing, source)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (shortcode, position) DO UPDATE SET
+                   type = excluded.type,
+                   url = excluded.url,
+                   thumbnail_url = excluded.thumbnail_url,
+                   local_path = excluded.local_path,
+                   missing = excluded.missing,
+                   source = excluded.source""",
+            (
+                shortcode,
+                position,
+                merged.get("type"),
+                merged.get("url"),
+                merged.get("thumbnail_url"),
+                merged.get("local_path"),
+                missing,
+                media_source,
+            ),
+        )
+
+    # =====================================================
+    # LOOKUPS
+    # =====================================================
+    def known_shortcodes(self, bank_id, limit=100):
+        """Recent shortcodes for a bank — lets collectors stop early (incremental)."""
+
+        rows = self.db.execute(
+            """SELECT shortcode FROM posts
+               WHERE bank_id = ? AND kind != 'story'
+               ORDER BY posted_at_utc DESC LIMIT ?""",
+            (bank_id, limit),
+        ).fetchall()
+
+        return {r["shortcode"] for r in rows}
+
+    def oldest_post(self, bank_id):
+        """Posting time of the oldest stored post — shows how far back history goes."""
+
+        row = self.db.execute(
+            """SELECT MIN(posted_at_utc) AS oldest FROM posts
+               WHERE bank_id = ? AND kind != 'story'""",
+            (bank_id,),
+        ).fetchone()
+
+        return row["oldest"]
+
+    def missing_videos(self, bank_ids=None):
+        """Posts that have a video Instagram's API didn't give us a file for."""
+
+        rows = self.db.execute(
+            """SELECT DISTINCT p.shortcode, p.bank_id, p.posted_at_utc
+               FROM media m JOIN posts p ON p.shortcode = m.shortcode
+               WHERE m.missing = 1 AND p.kind != 'story'
+               ORDER BY p.posted_at_utc DESC"""
+        ).fetchall()
+
+        return [
+            {"shortcode": r["shortcode"], "bank_id": r["bank_id"]}
+            for r in rows
+            if bank_ids is None or r["bank_id"] in bank_ids
+        ]
+
+    # =====================================================
+    # RUN LOG
+    # =====================================================
+    def start_run(self, bank_id, collector, task):
+
+        cursor = self.db.execute(
+            """INSERT INTO runs (bank_id, collector, task, started_at_utc)
+               VALUES (?, ?, ?, ?)""",
+            (bank_id, collector, task, utcnow()),
+        )
+
+        self.db.commit()
+
+        return cursor.lastrowid
+
+    def finish_run(self, run_id, items_found, ok, error=None):
+
+        self.db.execute(
+            """UPDATE runs SET finished_at_utc = ?, items_found = ?, ok = ?, error = ?
+               WHERE id = ?""",
+            (utcnow(), items_found, int(ok), error, run_id),
+        )
+
+        self.db.commit()
+
+    def ran_recently(self, bank_id, collector, task, hours):
+
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+        row = self.db.execute(
+            """SELECT 1 FROM runs
+               WHERE bank_id = ? AND collector = ? AND task = ? AND ok = 1
+                 AND started_at_utc >= ?
+               LIMIT 1""",
+            (bank_id, collector, task, cutoff),
+        ).fetchone()
+
+        return row is not None
+
+    def _api_just_failed(self, bank_id):
+        """True if the bank's most recent API attempt failed and no browser
+        profile collection has succeeded since — the browser should cover it now."""
+
+        last_api = self.db.execute(
+            """SELECT ok, started_at_utc FROM runs
+               WHERE bank_id = ? AND collector = 'api' AND task = 'profile'
+               ORDER BY id DESC LIMIT 1""",
+            (bank_id,),
+        ).fetchone()
+
+        if last_api is None or last_api["ok"]:
+            return False
+
+        covered = self.db.execute(
+            """SELECT 1 FROM runs
+               WHERE bank_id = ? AND collector = 'browser' AND task = 'profile'
+                 AND ok = 1 AND started_at_utc >= ?
+               LIMIT 1""",
+            (bank_id, last_api["started_at_utc"]),
+        ).fetchone()
+
+        return covered is None
+
+    def banks_api_just_failed(self, banks):
+        """Bank ids whose latest API attempt failed and the browser hasn't covered yet."""
+        return [b["id"] for b in banks if self._api_just_failed(b["id"])]
+
+    # =====================================================
+    # GAPS — what Module 2 (browser) should collect
+    # =====================================================
+    def find_gaps(self, banks):
+        """
+        stories  → banks with stories enabled and none collected recently
+                   (the API never provides stories)
+        profiles → banks whose LATEST API attempt failed (and the browser hasn't
+                   covered it since), or with no successful profile collection
+                   recently (API isn't set up yet, or wasn't run)
+                   — or, if BROWSER_TRACKS_REPOSTS, every bank not visited by the
+                   browser recently (reposts are only visible in the browser)
+        videos   → posts whose video file the API withheld
+        comments → posts whose comment text is due (the API never gives comment text)
+        mentions → banks whose mentions by other users weren't searched recently
+                   (the API can't search other users' posts)
+        """
+
+        gaps = {"stories": [], "profiles": [], "videos": [], "comments": [], "mentions": []}
+
+        for bank in banks:
+
+            bank_id = bank["id"]
+
+            if bank["instagram"].get("stories") and not self.ran_recently(
+                bank_id, "browser", "stories", config.STORIES_EVERY_HOURS
+            ):
+                gaps["stories"].append(bank_id)
+
+            if bank["instagram"].get("mentions") and not self.ran_recently(
+                bank_id, "browser", "mentions", config.MENTIONS_EVERY_HOURS
+            ):
+                gaps["mentions"].append(bank_id)
+
+            collected = self.ran_recently(
+                bank_id, "api", "profile", config.PROFILE_FRESH_HOURS
+            ) or self.ran_recently(
+                bank_id, "browser", "profile", config.PROFILE_FRESH_HOURS
+            )
+
+            browser_visited = self.ran_recently(
+                bank_id, "browser", "profile", config.PROFILE_FRESH_HOURS
+            )
+
+            if (
+                not collected
+                or self._api_just_failed(bank_id)
+                or (config.BROWSER_TRACKS_REPOSTS and not browser_visited)
+            ):
+                gaps["profiles"].append(bank_id)
+
+        bank_ids = {b["id"] for b in banks}
+
+        gaps["videos"] = self.missing_videos(bank_ids)
+
+        gaps["comments"] = self.posts_needing_comments(bank_ids)
+
+        return gaps

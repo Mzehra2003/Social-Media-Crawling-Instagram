@@ -1,0 +1,216 @@
+# =========================================================
+# REFERENCE EXAMPLES — real posts with the correct answer, checked by hand
+# =========================================================
+# Every run of 3- extract_intel.py measures the keyword rules against these
+# and reports "Reference examples: N/N correct". The tests FAIL if any
+# example goes wrong, so a keyword edit can't silently break known-correct
+# results.
+#
+# Add an example whenever you fix a mistake: paste the post's text, write
+# what the right answer is, and it's protected from then on.
+#
+# Each example can check:
+#   campaign_type      the main type must be exactly this
+#   campaign_types     these must all be among the matched types
+#   has_offer          true / false — must (not) find an offer sentence
+#   products, segments must include these
+#   products_not, segments_not, campaign_types_not   must NOT include these (locks out false positives)
+#   amounts            must include these (lower case, as normalised)
+#   valid_until        must include these
+#   has_cta            true / false
+# Mention examples check the collector's noise rules: is a post by someone else about the bank?
+# Comment examples check the labels (question / tags_only).
+# =========================================================
+
+posts:
+
+  - name: ADCB Emirati Youth Package (launch with cashback offer)
+    caption: >-
+      Introducing the Emirati Youth Package 🇦🇪 More than banking, it's designed to grow with you at
+      every stage. Enjoy 100% cashback up to AED 800 on streaming and AI subscriptions. Plus, enjoy:
+      Welcome Bonus of up to AED 700. Scholarship draws worth AED 1 million. Discover more: adcb.com/eyt
+    expect:
+      campaign_types: [promotion / offer, product launch]
+      has_offer: true
+      segments: [Emiratis / nationals, youth / students]
+      amounts: [aed 800, aed 700]
+      has_cta: true
+
+  - name: ADCB 9M results (numbers but NOT an offer)
+    caption: >-
+      ADCB reports record profit before tax of AED 11.670 bn in 9M'26 and AED 4.063 bn in Q3'26 both
+      up 28% YoY, marking 21 consecutive quarters of profit growth. To know more, please visit the link in bio
+    expect:
+      campaign_type: financial results / corporate news
+      has_offer: false
+
+  - name: IPO share listing (20% is NOT an offer)
+    caption: >-
+      DIP Holding PLC, the company behind Dubai Investments Park, has announced its intention to list
+      20% of its share capital on the Dubai Financial Market. Subscriptions are now open.
+    expect:
+      has_offer: false
+      products: [investment / trading]
+
+  - name: Emirates NBD story — offer only in the image text
+    kind: story
+    media_text: "Emirati Package\nRamsatna Wehda\n15% off on total bill\nOffer is valid until 31/10/2026\nTerms and conditions apply"
+    expect:
+      campaign_type: promotion / offer
+      has_offer: true
+      amounts: ["15%"]
+      valid_until: [31/10/2026]
+      segments: [Emiratis / nationals]
+
+  - name: Credit card cashback with Arabic digits and CTA (Arabic)
+    caption: "احصل على استرداد نقدي يصل إلى ٨٠٠ درهم مع بطاقة الائتمان. قدّم الآن"
+    expect:
+      has_offer: true
+      products: [credit card]
+      has_cta: true
+
+  - name: ADCB TouchPoints Flex Card (product launch, no offer)
+    caption: >-
+      Introducing the ADCB TouchPoints Flex Card, a market-first digital payment innovation enabled by
+      Jaywan, the UAE's national card scheme. To learn more, visit the link in bio.
+    expect:
+      campaign_type: product launch
+      has_offer: false
+      has_cta: true
+
+  - name: Fraud awareness story
+    kind: story
+    media_text: "Daily Fraud Shield\nBe cautious of unexpected calls\nclaiming you've been selected for an offer or reward"
+    expect:
+      campaign_types: [customer education / fraud awareness]
+
+  - name: McLaren event with ADCB Private (event)
+    caption: >-
+      McLaren Abu Dhabi, in collaboration with ADCB Private, brought guests together at Yas Marina
+      Circuit for an evening of performance and design.
+    expect:
+      campaign_type: event / sponsorship
+      segments: [premium / private / wealth]
+
+  - name: Emirates NBD home loans (product promotion, plural "loans")
+    caption: >-
+      Less paperwork. Less hassle. Get closer to your new home with Emirates NBD home loans. From
+      application to approval, we're here to guide you every step of the way.
+    expect:
+      campaign_type: product promotion
+      products: [home finance / mortgage]
+
+  - name: ADIB smartdeals story (offer split across image lines)
+    kind: story
+    media_text: "smartdeals\nPAPAJOHNS\nGET\n15%\nOff\non food\nConditions apply"
+    expect:
+      campaign_type: promotion / offer
+      has_offer: true
+
+  - name: Emirates NBD Macro View (thought leadership)
+    caption: >-
+      What actually makes an economy grow? In this episode of 'The Macro View with Nick: The Growth
+      Engine', we explore the key drivers of an economy's progress.
+    expect:
+      campaign_type: thought leadership / market insights
+
+  - name: Emirates NBD "Meet Nasser" (employer brand)
+    caption: >-
+      From aircraft technician to account service associate. Meet Nasser, part of our Al Ain Operations
+      Center team. He joined us for the opportunity to grow.
+    expect:
+      campaign_type: recruitment / employer brand
+
+  - name: Mashreq climate action (CSR)
+    caption: >-
+      Small changes start with everyday habits. From shorter showers to choosing locally grown greens,
+      there's always somewhere to start. #ClimateAction
+    media_text: "CLIMATE\nACTION.\nEVERY DAY\nSHORTER SHOWERS.\nLESS ENERGY"
+    expect:
+      campaign_type: CSR / community
+
+  - name: ADIB Friday greeting (occasion, Arabic)
+    caption: "اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى سَيِّدِنَا مُحَمَّدٍ #جمعة_مباركة"
+    expect:
+      campaign_type: festive / national occasion
+
+  - name: FAB cycling team win (sponsorship, Arabic prefix بـ)
+    caption: "لحظة فخر لرياضة الدراجات الإماراتية! يحتفي بنك أبوظبي الأول بفوز فريق الإمارات للدراجات"
+    expect:
+      campaign_types: [event / sponsorship]
+
+  - name: Mashreq school fees at 0% (offer, not results — "profit rate" is Islamic interest)
+    caption: >-
+      Convert school fees and education payments into instalments at 0% interest or profit rate, up to 36 months,
+      with your Mashreq credit card.
+    expect:
+      campaign_type: promotion / offer
+      has_offer: true
+
+  - name: ADCB AI agent results update ("Meet" is not recruitment)
+    caption: >-
+      Meet Suhail, ADCB's AI Agent, with a quick update on ADCB's financial performance for the second quarter
+      and first half of 2026.
+    expect:
+      campaign_type: financial results / corporate news
+
+  - name: ADCB sponsors a trade conference (sponsorship, not thought leadership)
+    caption: >-
+      ADCB is proud to be a Silver Sponsor of GTR Asia 2026. This premier event brings together leaders shaping
+      trade and markets, with insight from across the region.
+    expect:
+      campaign_type: event / sponsorship
+
+  - name: ADIB protection solutions (insurance products — not fraud awareness, not CSR)
+    caption: "مع كل خطوة إلى الأمام، مصرف أبوظبي الإسلامي إلى جانبكم. اكتشفوا مجموعة من الحلول المصرفية وحلول الحماية ضمن برنامج"
+    expect:
+      campaign_type: product promotion
+
+  - name: FAB Emirati artists ("عرض" here means display, not offer)
+    caption: "بمناسبة شهر المرأة الإماراتية، يمنح بنك أبوظبي الأول الفنانات الإماراتيات الفرصة لعرض إبداعهن"
+    expect:
+      campaign_type: festive / national occasion
+      has_offer: false
+
+  - name: Mashreq branch relocation (corporate news; "markets" alone isn't market insight)
+    caption: "We are pleased to announce the relocation of our Hong Kong Branch to Level 8, West Tower."
+    expect:
+      campaign_type: financial results / corporate news
+
+  - name: ADIB explains Islamic banking ("interest-free" is not an offer)
+    caption: "Interest-free banking is only part of the picture. Islamic banking follows Sharia principles."
+    expect:
+      campaign_type: customer education / fraud awareness
+      has_offer: false
+
+  - name: Exchange-rate news ("الدرهم الإماراتي" is the currency, not Emirati customers)
+    caption: "استقرار سعر صرف الدرهم الإماراتي والدولار هذا الأسبوع"
+    expect:
+      segments_not: [Emiratis / nationals]
+
+mentions:
+  # posts by others — the collector's noise rules (1- collection_rules.yaml), one real case per rule
+  - {bank: adib, about_bank: false, caption: "Happy birthday Adib 🥳🎵 Mention your friends named #adeeb"}   # first name
+  - {bank: adib, about_bank: true, caption: "ADIB Smashes 2025 Earnings! Record profit across all key metrics"}   # common name + banking word
+  - {bank: adib, about_bank: true, caption: "ADIB takes over Corniche Street with a strong multi-screen presence across Abu Dhabi."}   # + UAE word
+  - {bank: adib, about_bank: true, caption: "𝐀𝐃𝐈𝐁 home finance — up to 75% off-plan financing"}   # fancy Unicode letters
+  - {bank: adib, about_bank: true, caption: "هذا البنك المفضل لي @adib_bank My favorite bank"}   # @mention
+  - {bank: adcb, about_bank: true, tagged_accounts: [adcb], caption: "Great evening with the team"}   # photo tag
+  - {bank: adcb, about_bank: false, caption: "COMMENT IF YOU HAVE VISITED THIS METRO STATION #karama #adcb #metro"}   # hashtag only
+  - {bank: adcb, about_bank: true, caption: "ADCB ZERO BALANCE BANK ACCOUNT #adcb #bank #uae"}   # hashtag + banking word
+  - {bank: mashreq, about_bank: false, author: mashreqpakistan, caption: "Introducing Mashreq NEO BIZ, Pakistan's first digital Shariah-compliant business banking"}   # bank's own country account
+  - {bank: mashreq, about_bank: false, caption: "رحلة إلى المشرق العربي وجمال الطبيعة"}   # المشرق = "the East"
+  - {bank: emirates_nbd, about_bank: true, caption: "RBL Bankमध्ये Emirates NBDच्या तीन शाखा विलीन"}   # name joined to Hindi text
+  - {bank: fab, about_bank: true, caption: "Thank you FAB for the FABULOUS memories..(First Abudhabi Bank) UAE to India"}   # spelling variant
+  - {bank: fab, about_bank: false, caption: "Abu Dhabi Commercial Bank (ADCB) reported a net profit after tax of Dh10.296 billion"}   # found via FAB search…
+  - {bank: adcb, about_bank: true, caption: "Abu Dhabi Commercial Bank (ADCB) reported a net profit after tax of Dh10.296 billion"}   # …credited to ADCB
+
+comments:
+  - text: "في عطل فالبنك ولا شسالفة؟ سرت أعبي بترول وما طاع يسحب"
+    expect: [question]
+  - text: "Is this card available for expats?"
+    expect: [question]
+  - text: "يعطيكم العافية"   # كم ("how much") must not match inside يعطيكم
+    expect: []
+  - text: "@friend1 @friend2"
+    expect: [tags_only]

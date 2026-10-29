@@ -1,0 +1,217 @@
+# =========================================================
+# INSTAGRAM — SHARED SETTINGS
+# =========================================================
+# Split for scaling:
+#   settings → this file
+#   rules    → 1- collection_rules.yaml (banks, noise rules) and 2- label_rules.yaml (labels)
+#   secrets  → .env (never committed)
+# =========================================================
+import os
+
+import yaml
+from dotenv import load_dotenv
+
+
+# =========================================================
+# PATHS (absolute → scripts work from any folder)
+# =========================================================
+# Folders and files are numbered in the order they're needed. Every path is
+# defined here only, so a rename never needs changes anywhere else.
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+COLLECTION_RULES_FILE = os.path.join(BASE_DIR, "1- collection_rules.yaml")   # read while collecting
+
+LABEL_RULES_FILE = os.path.join(BASE_DIR, "2- label_rules.yaml")             # read by the analysis
+
+MODULE_1_DIR = os.path.join(BASE_DIR, "4- module 1- Business Discovery")
+
+BROWSER_DIR = os.path.join(BASE_DIR, "5- module 2- Browser")
+
+ANALYSIS_DIR = os.path.join(BASE_DIR, "6- analysis")
+
+CODE = "3- code"                                               # each module's code folder
+
+MODULE_1_SCRIPT = os.path.join(MODULE_1_DIR, CODE, "ig_graph_api.py")
+
+MODULE_2_SCRIPT = os.path.join(BROWSER_DIR, CODE, "ig_browser.py")
+
+ANALYSIS_CODE_DIR = os.path.join(ANALYSIS_DIR, CODE)
+
+# the analysis steps, in the order 3- main.py runs them
+READ_MEDIA_SCRIPT = os.path.join(ANALYSIS_CODE_DIR, "1- read_media.py")       # images, video scenes, speech
+
+TEXT_TABLES_SCRIPT = os.path.join(ANALYSIS_CODE_DIR, "2- text_tables.py")     # text_en / text_ar
+
+EXTRACT_INTEL_SCRIPT = os.path.join(ANALYSIS_CODE_DIR, "3- extract_intel.py") # intel, comment insights
+
+BANK_REPORTS_SCRIPT = os.path.join(ANALYSIS_CODE_DIR, "4- bank_reports.py")   # reports
+
+EXAMPLES_FILE = os.path.join(ANALYSIS_DIR, "4- check_examples.yaml")         # hand-checked examples
+
+DATA_DIR = os.path.join(BASE_DIR, "8- data")
+
+MEDIA_DIR = os.path.join(DATA_DIR, "media")
+
+RAW_DIR = os.path.join(DATA_DIR, "raw")
+
+LOG_DIR = os.path.join(DATA_DIR, "logs")
+
+DB_PATH = os.path.join(DATA_DIR, "intel.db")
+
+LOGIN_DIR = os.path.join(BROWSER_DIR, "4- login")              # never committed
+
+SESSION_FILE = os.path.join(LOGIN_DIR, "ig_session.json")      # cookie backup
+
+# permanent browser profile — Instagram sees the same "device" every run,
+# which is what keeps a login alive without repeated verification codes
+BROWSER_PROFILE_DIR = os.path.join(LOGIN_DIR, "ig_profile")
+
+for folder in (DATA_DIR, MEDIA_DIR, RAW_DIR, LOG_DIR, LOGIN_DIR):
+    os.makedirs(folder, exist_ok=True)
+
+
+# =========================================================
+# SECRETS (from .env)
+# =========================================================
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
+IG_ACCESS_TOKEN = os.getenv("IG_ACCESS_TOKEN")
+
+IG_BUSINESS_ID = os.getenv("IG_BUSINESS_ID")
+
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")   # Haiku: translation + video scene descriptions
+
+
+# =========================================================
+# COLLECTION RULES (both modules)
+# =========================================================
+ENGAGEMENT_TRACK_DAYS = 14         # every run re-reads posts from the last 14 days, so their
+                                   # likes/comments/views/reposts are tracked over time
+                                   # (and a new bank's first run goes back this far)
+
+COMMENTS_FIRST_AFTER_DAYS = 2      # collect a post's comment text once it is 2 days old…
+COMMENTS_FINAL_AFTER_DAYS = 7      # …and again at 7 days, when most comments are in
+
+COMMENTS_MAX_PER_POST = 100        # cap per post (giveaway posts can have thousands)
+
+COMMENT_REPLY_EXPANSIONS = 10      # "View replies" clicks per post (bank answers are usually replies)
+
+MENTIONS_EVERY_HOURS = 12          # search for other users' posts about each bank at most every 12h
+
+MENTION_REPORT_DAYS = 30           # reports show mentions posted in the last 30 days
+                                   # (Instagram search returns top posts, not just the newest)
+
+PROFILE_FRESH_HOURS = 2          # a bank's posts collected (by either module) within this
+                                   # many hours are skipped — stops accidental double runs
+
+STORIES_EVERY_HOURS = 2            # stories collected within this many hours are skipped
+                                   # (stories expire after 24h — run at least once a day)
+
+DOWNLOAD_MEDIA = True              # Instagram media links expire → download when collected
+
+
+# =========================================================
+# MODULE 1 — BUSINESS DISCOVERY SETTINGS
+# =========================================================
+GRAPH_API_VERSION = "v26.0"        # Meta Graph API version (bump when Meta retires it)
+
+API_PAGE_SIZE = 25                 # posts per request
+
+API_MAX_PAGES_PER_BANK = 8         # safety cap per bank per run
+
+API_CALLS_PER_HOUR = 150           # stay under Meta's ~200/hour
+
+
+# =========================================================
+# MODULE 2 — BROWSER SETTINGS
+# =========================================================
+HEADLESS = False                   # False = visible Chrome window (servers without a screen need True)
+
+BROWSER_MAX_VISITS_PER_RUN = 50    # total page visits per run (stories, profiles, posts, mentions, comments)
+
+BROWSER_DELAY_RANGE = (4, 12)      # seconds, randomised between actions
+
+BROWSER_MAX_SCROLLS = 30           # safety cap per profile; normally stops much earlier
+
+BROWSER_TRACKS_REPOSTS = True      # visit every bank's profile each run: repost counts are
+                                   # only visible in the browser (takes 1 visit per bank)
+
+
+# =========================================================
+# ANALYSIS — reading text inside images and video frames
+# (runs on this computer)
+# =========================================================
+OCR_LANGUAGES = ["ar", "en"]       # Arabic + English, read in the same pass
+
+OCR_MIN_CONFIDENCE = 0.4           # lines read with less confidence are kept for checking
+                                   # (media_text.lines_json) but left out of the clean text
+
+OCR_IMAGE_MAX_SIDE = 1024          # images are shrunk to this size first (faster, same text)
+
+VIDEO_FRAME_EVERY_SECONDS = 1      # look at one video frame per second; a new scene starts when…
+
+VIDEO_SCENE_CHANGE = 20            # …the picture changed this much (0-255) since the last scene, or…
+
+VIDEO_TEXT_CHECK = 0.02            # …this share of pixels changed since the last second (e.g. new text
+                                   # on the same background) AND the text read there is different
+
+VIDEO_MAX_READS = 15               # at most this many frames read per video, spread across the whole
+                                   # video (reading is the slow part: ~3 s per frame on a laptop)
+
+WHISPER_MODEL = "small"            # speech-to-text model (local): tiny / base / small / medium
+                                   # — bigger is more accurate on Arabic but slower
+
+ANALYSIS_DAYS = 14                 # by default, read media of posts from the last 14 days
+                                   # (older ones: run with --all)
+
+REPORT_DAYS = 7                    # bank reports cover the last 7 days
+
+REPORTS_DIR = os.path.join(DATA_DIR, "reports")   # 8- data/reports/<date>/overview.md + <bank>.md
+
+
+# =========================================================
+# ANALYSIS — English + Arabic text tables (text_en / text_ar)
+# (Anthropic's API: needs ANTHROPIC_API_KEY in .env — skipped without it)
+# =========================================================
+HAIKU_MODEL = "claude-haiku-5-5"   # first attempt: Claude Haiku translates Arabic ↔ English
+                                   # and describes video scenes
+
+HAIKU_PARALLEL_CALLS = 4           # requests sent at the same time
+
+REVIEWS_DIR = os.path.join(DATA_DIR, "reviews")   # translation review sheets for an Arabic speaker
+
+
+# =========================================================
+# COLLECTION RULES (1- collection_rules.yaml — banks, noise rules)
+# =========================================================
+def load_rules(path=COLLECTION_RULES_FILE):
+
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def load_banks(rules):
+
+    banks = rules.get("banks") or []
+
+    for b in banks:
+
+        # fail loudly on a bad entry
+        assert b.get("id"), f"Bank entry missing 'id': {b}"
+
+        assert (b.get("instagram") or {}).get("handle"), (
+            f"Bank '{b['id']}' missing instagram.handle"
+        )
+
+        b["instagram"].setdefault("stories", True)
+
+    return [b for b in banks if b.get("active", True)]
+
+
+COLLECTION_RULES = load_rules()
+
+BANKS = load_banks(COLLECTION_RULES)
+
+MENTION_CONTEXT = COLLECTION_RULES["mention_context"]   # banking / UAE words for the noise rules
+
+BANKS_BY_ID = {b["id"]: b for b in BANKS}

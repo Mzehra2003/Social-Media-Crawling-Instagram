@@ -1,0 +1,4 @@
+{
+    // list files and folders together, so the numbered order (1-, 2-, 3- …) reads top to bottom
+    "explorer.sortOrder": "mixed"
+}

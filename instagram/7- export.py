@@ -1,0 +1,467 @@
+# =========================================================
+# EXPORT — collected Instagram data to Excel
+# =========================================================
+# One workbook with six sheets:
+#   Summary            — per bank: posts by type, stories, comments, bank replies, last run
+#   Posts              — one row per post / reel / carousel, with likes, comments, views, reposts,
+#                        the text read inside its images / video, its intel (campaign type,
+#                        products, offer, CTA, segment, end date) and comment insights (analysis)
+#   Stories            — one row per story, with the text read inside it
+#   Comments           — every collected comment (username, text, likes, reply, bank's own)
+#   Engagement history — every reading of each post's numbers (how they grew over time)
+#   Posts by others    — posts by other users about a bank (noise filtered out when collected)
+# Times are shown in UAE time. Links and media folders are clickable.
+#
+# Usage (from the repo folder):
+#   python "instagram/7- export.py"             # everything collected
+#   python "instagram/7- export.py" --days 7    # only items posted in the last 7 days
+# =========================================================
+import argparse
+import json
+import os
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import config  # noqa: E402
+from pipeline.store import Store  # noqa: E402
+
+
+UAE = ZoneInfo("Asia/Dubai")
+
+EXPORT_DIR = os.path.join(config.DATA_DIR, "exports")
+
+HEADER_FILL = PatternFill("solid", fgColor="1F3864")
+
+HEADER_FONT = Font(bold=True, color="FFFFFF")
+
+LINK_FONT = Font(color="0563C1", underline="single")
+
+HASHTAG = re.compile(r"#(\w+)", re.UNICODE)
+
+
+# =========================================================
+# HELPERS
+# =========================================================
+def uae_time(iso):
+    """UTC ISO text → UAE local time (Excel date, no time zone)."""
+
+    if not iso:
+        return None
+
+    return datetime.fromisoformat(iso).astimezone(UAE).replace(tzinfo=None)
+
+
+def joined(values):
+    return ", ".join(v for v in values if v) if values else ""
+
+
+def media_folder_link(bank_id, shortcode):
+    """Relative path from 8- data/exports/ to the post's media folder."""
+
+    folder = os.path.join(config.MEDIA_DIR, bank_id, shortcode)
+
+    return os.path.relpath(folder, EXPORT_DIR) if os.path.isdir(folder) else None
+
+
+def write_sheet(ws, headers, rows, widths, link_columns=(), wrap_columns=()):
+
+    ws.append(headers)
+
+    for cell in ws[1]:
+        cell.fill = HEADER_FILL
+        cell.font = HEADER_FONT
+        cell.alignment = Alignment(vertical="center")
+
+    for row in rows:
+
+        ws.append([value for value, _ in row])
+
+        r = ws.max_row
+
+        for c, (value, link) in enumerate(row, start=1):
+
+            cell = ws.cell(row=r, column=c)
+
+            if link:
+                cell.hyperlink = link
+                cell.font = LINK_FONT
+
+            if isinstance(value, datetime):
+                cell.number_format = "yyyy-mm-dd hh:mm"
+
+            if c in wrap_columns:
+                cell.alignment = Alignment(wrap_text=True, vertical="top")
+            else:
+                cell.alignment = Alignment(vertical="top")
+
+    for c, width in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(c)].width = width
+
+    ws.freeze_panes = "B2"
+
+    if ws.max_row > 1:
+        ws.auto_filter.ref = ws.dimensions
+
+
+# =========================================================
+# EXPORT
+# =========================================================
+def export(days=None):
+
+    if not os.path.exists(config.DB_PATH):
+        print("❌ No database yet — run the crawler first.")
+        return None
+
+    store = Store()   # same schema and upgrades as the collectors
+
+    db = store.db
+
+    names = {b["id"]: b["name"] for b in config.BANKS}
+
+    since = (
+        (datetime.now(timezone.utc) - timedelta(days=days)).isoformat() if days else ""
+    )
+
+    posts = db.execute(
+        """SELECT p.*, COUNT(m.position) AS media_count
+           FROM posts p LEFT JOIN media m ON m.shortcode = p.shortcode
+           WHERE p.kind != 'story' AND p.posted_at_utc >= ?
+           GROUP BY p.shortcode ORDER BY p.posted_at_utc DESC""",
+        (since,),
+    ).fetchall()
+
+    stories = db.execute(
+        """SELECT p.*, GROUP_CONCAT(m.type) AS media_types
+           FROM posts p LEFT JOIN media m ON m.shortcode = p.shortcode
+           WHERE p.kind = 'story' AND p.posted_at_utc >= ?
+           GROUP BY p.shortcode ORDER BY p.posted_at_utc DESC""",
+        (since,),
+    ).fetchall()
+
+    try:
+        media_text = {
+            r["shortcode"]: r["text"]
+            for r in db.execute(
+                """SELECT shortcode, GROUP_CONCAT(text, char(10)) AS text FROM media_text
+                   WHERE text != '' GROUP BY shortcode"""
+            )
+        }
+    except Exception:
+        media_text = {}
+
+    def table(sql):
+        """Rows of an analysis table by shortcode (empty if the analysis hasn't run yet)."""
+        return {r["shortcode"]: r for r in db.execute(sql)}
+
+    intel = table("SELECT * FROM intel")
+
+    insights = table("SELECT * FROM comment_insights")
+
+    def il(row, key, sep=", "):
+        """A list field of the intel row, as text."""
+        return sep.join(json.loads(row[key])) if row and row[key] else ""
+
+    def topics(row):
+        """Products customers bring up in a post's comments, e.g. "card (3), app (1)"."""
+        counts = json.loads(row["topics"]) if row and row["topics"] else {}
+        return ", ".join(f"{k} ({v})" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))
+
+    comment_stats = {
+        r["shortcode"]: (r["n"], r["bank"])
+        for r in db.execute("SELECT shortcode, COUNT(*) AS n, SUM(is_bank) AS bank FROM comments GROUP BY shortcode")
+    }
+
+    wb = Workbook()
+
+    # -----------------------------------------------------
+    # POSTS
+    # -----------------------------------------------------
+    ws = wb.active
+    ws.title = "Posts"
+
+    rows = []
+
+    for p in posts:
+
+        extras = json.loads(p["extras"]) if p["extras"] else {}
+
+        url = f"https://www.instagram.com/p/{p['shortcode']}/"
+
+        folder = media_folder_link(p["bank_id"], p["shortcode"])
+
+        rows.append([
+            (names.get(p["bank_id"], p["bank_id"]), None),
+            (uae_time(p["posted_at_utc"]), None),
+            (p["kind"], None),
+            (p["caption"], None),
+            (media_text.get(p["shortcode"], ""), None),
+            ((intel.get(p["shortcode"]) or {}) and intel[p["shortcode"]]["campaign_type"], None),
+            (il(intel.get(p["shortcode"]), "products"), None),
+            (il(intel.get(p["shortcode"]), "offers", "\n"), None),
+            (il(intel.get(p["shortcode"]), "cta", "\n"), None),
+            (il(intel.get(p["shortcode"]), "segments"), None),
+            (il(intel.get(p["shortcode"]), "valid_until"), None),
+            (p["likes"], None),
+            (p["comments"], None),
+            (p["views"], None),
+            (p["reposts"], None),
+            (comment_stats.get(p["shortcode"], (0, 0))[0], None),
+            (comment_stats.get(p["shortcode"], (0, 0))[1], None),
+            (topics(insights.get(p["shortcode"])), None),
+            (insights[p["shortcode"]]["questions"] if p["shortcode"] in insights else None, None),
+            (insights[p["shortcode"]]["questions_answered"] if p["shortcode"] in insights else None, None),
+            (joined(HASHTAG.findall(p["caption"] or "")), None),
+            (joined(extras.get("collaborators")), None),
+            (url, url),
+            (p["media_count"], None),
+            ("open folder" if folder else "", folder),
+            (uae_time(p["first_seen_utc"]), None),
+        ])
+
+    write_sheet(
+        ws,
+        ["Bank", "Posted (UAE)", "Type", "Caption", "Text in images/video",
+         "Campaign type", "Products", "Offer", "Call to action", "Customer segment", "Valid until",
+         "Likes", "Comments", "Views", "Reposts",
+         "Comments collected", "Bank replies",
+         "Customers bring up", "Customer questions", "Questions answered", "Hashtags",
+         "Collaborators", "Instagram link", "Media files", "Media", "First collected (UAE)"],
+        rows,
+        widths=[26, 17, 10, 70, 60, 20, 24, 50, 35, 24, 12, 8, 10, 9, 9, 11, 9, 26, 10, 10, 30, 22, 42, 11, 12, 20],
+        wrap_columns={4, 5, 8, 9},
+    )
+
+    # -----------------------------------------------------
+    # STORIES
+    # -----------------------------------------------------
+    ws = wb.create_sheet("Stories")
+
+    rows = []
+
+    for s in stories:
+
+        extras = json.loads(s["extras"]) if s["extras"] else {}
+
+        shared = extras.get("shared_posts") or []
+
+        links = (extras.get("links") or []) + (extras.get("cta_links") or [])
+
+        folder = media_folder_link(s["bank_id"], s["shortcode"])
+
+        shared_url = f"https://www.instagram.com/p/{shared[0]}/" if shared else None
+
+        rows.append([
+            (names.get(s["bank_id"], s["bank_id"]), None),
+            (uae_time(s["posted_at_utc"]), None),
+            (uae_time(s["expires_at_utc"]), None),
+            (s["media_types"] or "", None),
+            (media_text.get(s["shortcode"], ""), None),
+            ((intel.get(s["shortcode"]) or {}) and intel[s["shortcode"]]["campaign_type"], None),
+            (il(intel.get(s["shortcode"]), "offers", "\n"), None),
+            (il(intel.get(s["shortcode"]), "valid_until"), None),
+            ("\n".join(links), links[0] if links else None),
+            (joined(extras.get("mentions")), None),
+            (joined(extras.get("hashtags")), None),
+            (shared_url or "", shared_url),
+            ("open folder" if folder else "", folder),
+            (uae_time(s["first_seen_utc"]), None),
+        ])
+
+    write_sheet(
+        ws,
+        ["Bank", "Posted (UAE)", "Expires (UAE)", "Type", "Text in image/video",
+         "Campaign type", "Offer", "Valid until", "Links", "Mentions",
+         "Hashtags", "Shares post", "Media", "First collected (UAE)"],
+        rows,
+        widths=[26, 17, 17, 8, 60, 20, 50, 12, 70, 20, 22, 42, 12, 20],
+        wrap_columns={5, 7, 9},
+    )
+
+    # -----------------------------------------------------
+    # COMMENTS (customer responses + the bank's replies)
+    # -----------------------------------------------------
+    ws = wb.create_sheet("Comments")
+
+    rows = []
+
+    for c in db.execute(
+        """SELECT c.*, p.posted_at_utc FROM comments c JOIN posts p ON p.shortcode = c.shortcode
+           WHERE p.posted_at_utc >= ? ORDER BY p.posted_at_utc DESC, c.created_at_utc""",
+        (since,),
+    ):
+        url = f"https://www.instagram.com/p/{c['shortcode']}/"
+        rows.append([
+            (names.get(c["bank_id"], c["bank_id"]), None),
+            (url, url),
+            (uae_time(c["created_at_utc"]), None),
+            (c["username"], None),
+            (c["text"], None),
+            (c["likes"], None),
+            ("reply" if c["parent_id"] else "comment", None),
+            ("BANK" if c["is_bank"] else "", None),
+        ])
+
+    write_sheet(
+        ws,
+        ["Bank", "Post", "Commented (UAE)", "Username", "Comment", "Likes", "Comment / reply", "Bank's own"],
+        rows,
+        widths=[26, 42, 17, 22, 80, 7, 15, 10],
+        wrap_columns={5},
+    )
+
+    # -----------------------------------------------------
+    # ENGAGEMENT HISTORY (one row per reading)
+    # -----------------------------------------------------
+    ws = wb.create_sheet("Engagement history")
+
+    rows = []
+
+    for e in db.execute(
+        """SELECT e.*, p.bank_id, p.kind, p.posted_at_utc FROM engagement e
+           JOIN posts p ON p.shortcode = e.shortcode
+           WHERE p.posted_at_utc >= ? ORDER BY p.posted_at_utc DESC, e.collected_at_utc""",
+        (since,),
+    ):
+        url = f"https://www.instagram.com/p/{e['shortcode']}/"
+        rows.append([
+            (names.get(e["bank_id"], e["bank_id"]), None),
+            (url, url),
+            (e["kind"], None),
+            (uae_time(e["posted_at_utc"]), None),
+            (uae_time(e["collected_at_utc"]), None),
+            (e["source"], None),
+            (e["likes"], None),
+            (e["comments"], None),
+            (e["views"], None),
+            (e["reposts"], None),
+        ])
+
+    write_sheet(
+        ws,
+        ["Bank", "Post", "Type", "Posted (UAE)", "Read at (UAE)", "Source", "Likes", "Comments", "Views", "Reposts"],
+        rows,
+        widths=[26, 42, 10, 17, 17, 9, 8, 10, 9, 9],
+    )
+
+    # -----------------------------------------------------
+    # POSTS BY OTHERS (about a bank — noise is filtered out when collecting)
+    # -----------------------------------------------------
+    ws = wb.create_sheet("Posts by others")
+
+    rows = []
+
+    for m in db.execute(
+        """SELECT m.*, mi.products, mi.offers, mi.segments
+           FROM mentions m JOIN mention_insights mi ON mi.shortcode = m.shortcode AND mi.bank_id = m.bank_id
+           WHERE m.posted_at_utc >= ? OR m.posted_at_utc IS NULL
+           ORDER BY m.posted_at_utc DESC""",
+        (since,),
+    ):
+        url = f"https://www.instagram.com/p/{m['shortcode']}/"
+        rows.append([
+            (names.get(m["bank_id"], m["bank_id"]), None),
+            ("@" + (m["author"] or ""), None),
+            (uae_time(m["posted_at_utc"]), None),
+            (m["caption"], None),
+            (", ".join(json.loads(m["products"])), None),
+            ("\n".join(json.loads(m["offers"])), None),
+            (", ".join(json.loads(m["segments"])), None),
+            (m["likes"], None),
+            (m["comments"], None),
+            (m["found_via"], None),
+            (url, url),
+        ])
+
+    write_sheet(
+        ws,
+        ["Bank", "Posted by", "Posted (UAE)", "What they post", "Products", "Offer",
+         "Customer segment", "Likes", "Comments", "Found via", "Instagram link"],
+        rows,
+        widths=[26, 24, 17, 90, 24, 50, 24, 8, 10, 14, 42],
+        wrap_columns={4, 6},
+    )
+
+    # -----------------------------------------------------
+    # SUMMARY (first sheet)
+    # -----------------------------------------------------
+    ws = wb.create_sheet("Summary", 0)
+
+    rows = []
+
+    for bank in config.BANKS:
+
+        bank_posts = [p for p in posts if p["bank_id"] == bank["id"]]
+
+        count = lambda kind: sum(1 for p in bank_posts if p["kind"] == kind)  # noqa: E731
+
+        last_run = db.execute(
+            """SELECT started_at_utc, ok FROM runs
+               WHERE bank_id = ? AND collector = 'browser' AND task = 'profile'
+               ORDER BY id DESC LIMIT 1""",
+            (bank["id"],),
+        ).fetchone()
+
+        profile_url = f"https://www.instagram.com/{bank['instagram']['handle']}/"
+
+        rows.append([
+            (bank["name"], None),
+            ("@" + bank["instagram"]["handle"], profile_url),
+            (len(bank_posts), None),
+            (count("reel"), None),
+            (count("carousel"), None),
+            (count("image") + count("video"), None),
+            (sum(1 for s in stories if s["bank_id"] == bank["id"]), None),
+            (sum(comment_stats.get(p["shortcode"], (0, 0))[0] for p in bank_posts), None),
+            (sum(comment_stats.get(p["shortcode"], (0, 0))[1] or 0 for p in bank_posts), None),
+            (uae_time(bank_posts[0]["posted_at_utc"]) if bank_posts else None, None),
+            (uae_time(last_run["started_at_utc"]) if last_run else None, None),
+            (("OK" if last_run["ok"] else "FAILED") if last_run else "never", None),
+        ])
+
+    write_sheet(
+        ws,
+        ["Bank", "Instagram", "Posts", "Reels", "Carousels", "Images/videos",
+         "Stories", "Comments collected", "Bank replies", "Newest post (UAE)", "Last collected (UAE)", "Last run"],
+        rows,
+        widths=[28, 18, 8, 8, 11, 14, 9, 11, 9, 19, 21, 10],
+    )
+
+    ws.append([])
+    ws.append([f"Exported {datetime.now(UAE):%Y-%m-%d %H:%M} UAE"
+               + (f" — items posted in the last {days} days" if days else " — all collected items")])
+
+    store.close()
+
+    # -----------------------------------------------------
+    # SAVE
+    # -----------------------------------------------------
+    os.makedirs(EXPORT_DIR, exist_ok=True)
+
+    path = os.path.join(EXPORT_DIR, f"instagram_export_{datetime.now():%Y_%m_%d_%H%M}.xlsx")
+
+    wb.save(path)
+
+    print(f"✅ Exported {len(posts)} posts and {len(stories)} stories -> {path}")
+
+    return path
+
+
+if __name__ == "__main__":
+
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+    parser = argparse.ArgumentParser(description="Export collected Instagram data to Excel")
+
+    parser.add_argument("--days", type=int, help="only items posted in the last N days")
+
+    args = parser.parse_args()
+
+    export(args.days)

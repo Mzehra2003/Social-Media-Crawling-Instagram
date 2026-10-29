@@ -1,0 +1,157 @@
+# Runbook — running the Instagram crawler
+
+Day-to-day operation: what to run, what the output means, and what to do when something goes wrong.
+Setup comes first: [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md) and [Module 2 SETUP.md](../5-%20module%202-%20Browser/2-%20SETUP.md).
+
+---
+
+## The daily command
+From the repo root:
+```
+python "instagram/3- main.py"
+```
+**Run it at least once a day.** Stories disappear 24 hours after posting, so runs more than 24 hours apart can miss stories. Twice a day is safest. (Automatic scheduling is designed but not built; see [PRODUCTION_ROADMAP.md § Design A](4-%20PRODUCTION_ROADMAP.md#design-a--automatic-scheduled-crawling).)
+
+### What happens
+```mermaid
+flowchart TD
+    A["python instagram/3- main.py"] --> M1
+    A --> M2
+    subgraph together [Both at the same time]
+        M1["Module 1 — API<br/>posts, likes, comment counts, views<br/>(last 14 days, every bank)"]
+        M2["Module 2 — Browser<br/>1. login check<br/>2. stories<br/>3. profiles: reposts (+ backup for the API)<br/>4. missing videos<br/>5. posts by others<br/>6. comment text + bank replies"]
+    end
+    M1 --> X{Anything only known<br/>after the API finished?}
+    M2 --> X
+    X -->|withheld videos /<br/>API failed for a bank| P["Short browser pass<br/>(--after-api)"]
+    X -->|no| S
+    P --> S[Run summary]
+    S --> R["Analysis 1: images, video<br/>scenes + speech → media_text"]
+    R --> T["Analysis 2: English + Arabic<br/>→ text_en, text_ar"]
+    T --> I["Analysis 3: intel +<br/>comment insights (seconds)"]
+    I --> B["Analysis 4: per-bank reports<br/>8- data/reports/&lt;date&gt;/"]
+```
+- **Module 1 and Module 2 run at the same time.** Without an API token, only the browser runs and it collects everything.
+- Each run **re-reads every post from the last 14 days**, so likes, comment counts, views and reposts are tracked over time (every reading is kept), and continues until it reaches posts already saved, so a skipped day loses nothing.
+- **Comment text** is collected when a post is 2 days old and again at 7 days. A first run, or a run after a long gap, has a backlog, so it works through as many posts as the browser's visit limit allows and **the rest carries over** to the next run.
+- **Posts by others** (that tag or name a bank) are searched every 12 hours. Only posts that pass the noise rules are saved.
+- If the API fails for a bank, the browser covers that bank **in the same run**.
+- A bank collected successfully in the last 2 hours is skipped, so running twice by accident does nothing.
+- Collection takes **about 5–20 minutes**, depending on how many comments are due.
+
+After the summary come the four analysis steps (`6- analysis/3- code/`, in file order):
+1. **Images and videos:** text inside new images; new videos broken into scenes and their speech transcribed. About 1 to 1½ minutes per new video, so **5–8 minutes on a normal day** (skipped if EasyOCR isn't installed).
+2. **English + Arabic text tables:** this run's text in `text_en` and `text_ar`; Claude Haiku translates (skipped without `ANTHROPIC_API_KEY` in `instagram/.env`).
+3. **Intel** and **comment insights** rebuilt for every post (seconds).
+4. **Per-bank reports** (seconds).
+
+See [6- analysis/1- README.md](../6-%20analysis/1-%20README.md).
+
+### The run summary
+Every run ends with one line per bank, also saved to `8- data/logs/summary_<date>.log`:
+```
+Bank                       API         Browser     Stories   Mentions   Comments   New posts  New stories  Result
+Abu Dhabi Islamic Bank     50 items    48 items    7 items   76 items   65 (8p)    22         2            OK
+Emirates NBD               75 items    60 items    17 items  79 items   140 (13p)  5          12           OK
+Abu Dhabi Commercial Bank  FAILED      12 items    0 items   —          —          1          0            OK (browser covered for API)
+Needs attention:
+  • Abu Dhabi Commercial Bank: API failed (...) — browser covered it; check if it repeats
+```
+- **API / Browser** = posts read by each collector (new and re-read)
+- **Mentions** = posts by others saved (noise filtered out)
+- **Comments** = comments collected (posts visited)
+- `—` = not needed this run (e.g. stories already collected within 2 hours, no comments due)
+- **New posts / New stories** = items seen for the first time in this run
+- **Needs attention** lists anything to look at: API failures, posts not collected, failed stories, videos still missing, login or token problems
+
+### Running parts separately
+| Command | Use |
+|---|---|
+| `python "instagram/4- module 1- Business Discovery/3- code/ig_graph_api.py" --check` | Test the API token only |
+| `python "instagram/4- module 1- Business Discovery/3- code/ig_graph_api.py" adcb fab` | API for chosen banks |
+| `python "instagram/5- module 2- Browser/3- code/ig_browser.py"` | Browser only (fills gaps) |
+| `python "instagram/5- module 2- Browser/3- code/ig_browser.py" --profile adcb` | Force the browser to collect a bank's posts |
+| `python "instagram/5- module 2- Browser/3- code/ig_browser.py" --stories adcb` | Force a stories collection |
+| `python "instagram/5- module 2- Browser/3- code/ig_browser.py" --mentions adcb` | Force a search for posts by others |
+| `python "instagram/5- module 2- Browser/3- code/ig_browser.py" --no-download` | Skip media downloads |
+---
+
+## Reviewing the data
+```
+python "instagram/7- export.py"            # everything collected
+python "instagram/7- export.py" --days 7   # items posted in the last 7 days
+python "instagram/6- analysis/3- code/1- read_media.py"     # read new images, video scenes + speech on its own (normally done by 3- main.py)
+python "instagram/6- analysis/3- code/2- text_tables.py"    # English + Arabic text tables for the latest run (fills missing translations)
+python "instagram/6- analysis/3- code/2- text_tables.py" --review   # translation review sheet → 8- data/reviews/ (for an Arabic speaker)
+python "instagram/6- analysis/3- code/3- extract_intel.py"  # rebuild intel + comment insights, e.g. after editing 2- label_rules.yaml
+python "instagram/6- analysis/3- code/4- bank_reports.py" --days 30   # reports for another period
+```
+Creates `instagram/8- data/exports/instagram_export_<date>.xlsx`:
+| Sheet | Contents |
+|---|---|
+| **Summary** | Per bank: posts by type, stories, comments collected, bank replies, newest post, last collection and status |
+| **Posts** | One row per post/reel/carousel: UAE time, caption, likes, comments, **views, reposts**, comments collected, bank replies, hashtags, collaborators, Instagram link, media folder link |
+| **Stories** | One row per story: posted/expiry time, real campaign links, mentions, hashtags, the post it shares, media folder link |
+| *(Posts, intel columns)* | Campaign type, products, offer, call to action, customer segment, valid until, what customers bring up, customer questions, questions answered |
+| **Comments** | Every collected comment: post, time, **username, text**, likes, comment or reply, **whether the bank wrote it** |
+| **Posts by others** | Posts by other users about each bank (noise filtered out): who posted, when, what they post, products, offer, customer segment, likes, comments, Instagram link |
+| **Engagement history** | Every reading of every post's numbers (likes, comments, views, reposts), to see how each post grew |
+
+---
+
+## Where things are
+| Path | Contents |
+|---|---|
+| `instagram/8- data/intel.db` | The database (tables: `posts`, `media`, `engagement`, `comments`, `mentions`, `runs`, plus the analysis tables; see [../0- README.md](../0-%20README.md#the-database)) |
+| `instagram/8- data/media/<bank>/<shortcode>/` | Images (`image_N.jpg`) and videos (`video_N.mp4`) |
+| `instagram/8- data/raw/browser/<bank>/<date>/` | Exactly what Instagram sent to the browser (for debugging and re-parsing) |
+| `instagram/8- data/logs/api_<date>.log`, `browser_<date>.log` | Run logs |
+| `instagram/8- data/logs/*.png` | Screenshots taken when a collection found nothing |
+
+---
+
+## Reading the output
+| Message | Meaning | Action |
+|---|---|---|
+| `✅ Token works — connected as @...` | API token OK | — |
+| `adcb/api: 25 items` | API returned 25 posts (new ones saved, known ones updated) | — |
+| `(N withheld videos → browser will fetch)` | Meta withheld video files, and the browser fetches them in the same run | — (see [2- KNOWN_LIMITATIONS.md](2-%20KNOWN_LIMITATIONS.md)) |
+| `caught up and covered the last 14 days — stopping scroll` | Caught up with the last run, and re-read recent posts | — |
+| `Comments <post>` → `69 comments (69 new, 1 by the bank)` | Comment text collected for that post | — |
+| `Reference examples: 41/41 correct` | The keyword rules still give the hand-checked answers | If below N/N: the log lists what went wrong; fix the keywords (see [6- analysis/1- README.md](../6-%20analysis/1-%20README.md)) |
+| `Text tables: N piece(s) saved … translations: N new, N reused, N waiting` | This run's text saved in `text_en` + `text_ar`; "waiting" = no translation yet | If "waiting" and "no ANTHROPIC_API_KEY": add the key (see [6- analysis/2- SETUP.md](../6-%20analysis/2-%20SETUP.md)) |
+| `Haiku key rejected` | The Anthropic key in `instagram/.env` is wrong or no longer active | Fix the key in the Anthropic Console; the next run fills in what's missing |
+| `2- label_rules.yaml: …` (warning) | The keyword file has an entry likely to cause wrong matches (e.g. an unquoted `off`) | Fix the line the warning names |
+| `Visit limit (50) reached — remaining gaps carry over` | The browser's per-run limit was reached (normal after a gap, when many comments are due) | — the rest is done next run |
+| `no active stories` | The bank has no story up right now | — |
+| `Gaps — stories: [] \| profiles: [] \| missing videos: 0 \| comments due: 0` + `0 page visits` | Nothing left for the browser to do | — |
+| `adcb/api failed: ... → browser will cover it` | One bank failed via the API. The browser collects it this run. | Check the log if it repeats |
+| `Meta rate limit reached` | Too many API calls. Remaining banks fall to the browser. | — |
+| `⚠️ 0 items found` / `no story data was captured` | Something unexpected; a screenshot is saved in `8- data/logs/`. The run is marked failed and **retried next run**. | If it repeats, Instagram probably changed its data format: compare `8- data/raw/` with the parser in `ig_browser.py` |
+| `🛑 Token problem` | API token expired or revoked | Renew it: [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal) |
+| `🛑 STOPPED — Instagram needs a human` / `No saved login` | Browser logged out or Instagram wants verification | Run `save_session.py` and log in: [Module 2 SETUP.md](../5-%20module%202-%20Browser/2-%20SETUP.md#step-3--log-in-once) |
+
+**Exit codes** (for automation later): `0` = OK, `2` = a human is needed (token or login).
+
+---
+
+## Testing
+Not part of daily use. These are for **after changing code**, or to **show the system works** (e.g. on a new machine).
+
+### 1. Automated checks (offline, about 10 seconds)
+```
+python "instagram/10- initial tests/test_offline.py"     # Module 2 (browser) + database rules
+python "instagram/10- initial tests/test_graph_api.py"   # Module 1 (API), with a fake API
+python "instagram/10- initial tests/test_analysis.py"    # analysis + all hand-checked reference examples
+```
+They use sample data only: no login, no token, no internet, and the real database isn't touched. Both must print `ALL TESTS PASSED`. A `FAIL` line names what broke.
+
+### 2. Live fallback test (real run, a few minutes)
+```
+python "instagram/3- main.py" --simulate-api-failure adcb
+```
+Makes the API **pretend to fail** for one bank (any id from `1- collection_rules.yaml`), so you can see the browser take that bank over in the same run. It collects real data, like a normal run.
+**Pass:** that bank's line in the run summary reads `FAILED … OK (browser covered for API)`.
+Passed on 2026-10-26.
+
+In real use nothing needs switching on: if the API genuinely fails for a bank, the browser covers it automatically.

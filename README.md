@@ -1,0 +1,73 @@
+# Social Media Competitor Intelligence
+
+A working prototype that tracks what competitor banks publish on Instagram, how people respond, and what it all says, and turns it into clean, structured data that a larger system (databases, enrichment, executive dashboards) can build on.
+
+- **Scope:** Instagram accounts of 5 UAE banks (ADIB, Emirates NBD, FAB, Mashreq and ADCB), built to scale to more banks, including global ones.
+- **Approach:** two collectors work together. Meta's official **Business Discovery API** collects the bulk of the data, and a **browser crawler** fills in what the API can't provide.
+- **Built by:** Maha Zehra, October 2026.
+
+---
+
+## What it produces
+
+| | |
+|---|---|
+| **Content** | Posts, reels, carousels and stories, with their images and videos |
+| **Engagement** | Likes, comments, views and reposts, re-read every run, so trends over time are visible |
+| **Customer voice** | Comment text, the questions customers ask, and how often the bank answers |
+| **Posts by others** | What other users post about each bank, with noise (unrelated hashtags, people named "Adib") filtered out before it's stored |
+| **Text in two languages** | Every piece of text in an English table and an Arabic table: captions, text inside images, video scenes, what is said in videos, comments. A full snapshot every run. |
+| **Intel** | Campaign type, products, offers, calls to action and customer segments per post, plus a report per bank and a cross-bank overview |
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Collect<br/>official API + browser"] --> B["Read media<br/>text in images · video scenes · speech"]
+    B --> C["English + Arabic<br/>text tables"]
+    C --> D["Intel + reports<br/>per bank, cross-bank"]
+```
+
+One command runs the whole thing, from the repo root:
+
+```
+python "instagram/3- main.py"
+```
+
+Almost everything runs **locally, on this computer**. The one exception is translation between Arabic and English (and describing video scenes), done by **Claude Haiku** through Anthropic's API. This is a first attempt, and a review sheet lets an Arabic speaker judge whether it's good enough.
+
+## Status
+*As of 2026-10-29*
+
+| | |
+|---|---|
+| Collection | ✅ Both collectors running together on all 5 banks |
+| Analysis | ✅ Text in images, videos broken into scenes + speech-to-text, English + Arabic text tables, intel per post, comment insights, posts by others, per-bank reports |
+| Quality | ✅ Checked on every run against hand-checked examples (41/41); 3 offline test suites passing |
+| Data | 404 posts, 34 stories, 708 media files (~1.6 GB), 309 comments, 331 posts by others. Kept locally, never in the repo. |
+| Running | By hand for now; a scheduler is designed but not switched on |
+| Accounts | Prototype accounts and a 60-day API token ([renewal](instagram/4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal)). Production needs company-owned accounts ([roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)). |
+
+## Getting started
+
+Setup takes about an hour, once: install, then connect the API, the browser login and (for translation) an Anthropic key. Step by step: **[instagram/0- README.md → Quick start](instagram/0-%20README.md#quick-start-setup-order)**.
+
+## Documentation
+
+Read in this order:
+1. **[instagram/0- README.md](instagram/0-%20README.md)**: what the crawler does, how it's organised, the database
+2. **[Project history](instagram/9-%20docs/3-%20PROJECT_HISTORY.md)**: what was built, when, and why
+3. **[Runbook](instagram/9-%20docs/1-%20RUNBOOK.md)**: running it day to day and reading its output
+4. **[Analysis](instagram/6-%20analysis/1-%20README.md)**: how raw data becomes structured text, intel and reports
+5. **[Known limitations](instagram/9-%20docs/2-%20KNOWN_LIMITATIONS.md)**: what each part can and can't do
+6. **[Production roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)**: what's needed to go to production
+
+## Security
+
+Never commit these; git already ignores them ([`.gitignore`](.gitignore)):
+
+| File / folder | What it holds |
+|---|---|
+| `instagram/.env` | API keys and tokens |
+| `instagram/5- module 2- Browser/4- login/` | The browser's Instagram login (works like a password) |
+| `instagram/8- data/` | The collected data, media, database and logs |
