@@ -229,6 +229,21 @@ check("bank's own versions: an Arabic line naming an English brand stays with th
 check("bank's own versions: not when one part is only a few words, or it's one mixed line",
       tt.bank_versions("Apply now قدّم الآن واحصل") is None
       and tt.bank_versions("Get up to 5% cashback on all your card spend this month\nقدّم الآن") is None)
+scene = "A woman in a black abaya speaks into a microphone in a studio podcast set. Text on screen: زود تقوم على ثلاث"
+check("translation hard rule: each side in its language, nothing dropped compared with the original",
+      tt.translation_problem("Get 5% cashback on your card today", "Get 5% cashback on your card today",
+                             "احصل على استرداد نقدي ٥٪ على بطاقتك اليوم") is None
+      and tt.translation_problem("Predict the score and win an iPhone", "Predict the score and win an iPhone",
+                                 "Predict the score and win an iPhone") == "the Arabic side is in English"
+      and tt.translation_problem(*["اللهم صل وسلم على سيدنا محمد وعلى آله وأصحابه أجمعين"] * 3)
+      == "the English side is in Arabic"
+      and tt.translation_problem(scene, scene, "زود تقوم على ثلاث")
+      == "a side is much shorter than the original (a part was dropped)"
+      and tt.translation_problem(scene, "Zawd rests on three", "زود تقوم على ثلاث")      # both sides cut short
+      == "a side is much shorter than the original (a part was dropped)")
+check("translation hard rule: names, slang and image-text scraps may stay unchanged",
+      tt.translation_problem("Isaac del toro 🔥🔥🔥", "Isaac del toro 🔥🔥🔥", "Isaac del toro 🔥🔥🔥") is None
+      and tt.translation_problem("ADIB\n٥٢", "ADIB\n52", "ADIB\n٥٢") is None)
 check("translation follows the banking glossary in 2- label_rules.yaml",
       "بطاقة مغطاة = covered card" in tt.glossary_prompt() and "السموحة منك = we apologise" in tt.glossary_prompt())
 

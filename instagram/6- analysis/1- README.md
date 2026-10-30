@@ -85,9 +85,11 @@ The Excel export shows the text as **"Text in images/video"** next to each capti
 | `bank_version` | **The bank's own version.** Banks often write a caption twice, an English part and an Arabic part. Those are split, and each table gets the bank's own words, with no translation. Only for the bank's own text, and only when the two parts are of similar length. |
 | `translated` | Translated by **Haiku** (`translation_model`): Arabic → English for `text_en`, English → Arabic for `text_ar`; text mixing both languages within lines is translated into both. |
 
+**Hard rule on every translation:** before a translation is stored, it is checked automatically. Each side must really be in its language (not left untranslated or copied), and neither side may be much shorter than the other (nothing dropped). A translation that fails isn't stored: the text stays waiting and is tried again next run, and the log says why it was rejected.
+
 **Banking glossary:** Haiku must translate banking terms the way they are listed in **`translation_glossary`** in [`2- label_rules.yaml`](../2-%20label_rules.yaml). For example, «بطاقة مغطاة» is a *covered card* (Islamic), not a "secured card", and «السموحة منك» is *we apologise*, not "you're welcome". Add a term whenever the review finds a mistake.
 
-**Quality review:** `2- text_tables.py --review` makes **`8- data/reviews/translation-review-<date>.xlsx`**: 15 translated pieces with the Arabic and the English side by side, IDs stored as text, and a column to mark each one **yes / minor issue / wrong**. An Arabic speaker marks them. **Their marks decide whether Haiku stays or a stronger model is used** (one line in `config.py`: `HAIKU_MODEL`). The sample is the same each time for the same data.
+**Quality review:** `2- text_tables.py --review` makes **`8- data/reviews/translation-review-<date>.xlsx`**: 15 translated pieces, spread over every kind of text (captions, comments, speech, image text, video scenes, posts by others), with the Arabic and the English side by side, IDs stored as text, and a column to mark each one **yes / minor issue / wrong**. An Arabic speaker marks them. **Their marks decide whether Haiku stays or a stronger model is used** (one line in `config.py`: `HAIKU_MODEL`). The sample is the same each time for the same data.
 
 Every run's log shows the coverage, e.g. `text_en: 312 rows — 140 original, 52 bank's own version, 120 translated, 0 waiting`.
 

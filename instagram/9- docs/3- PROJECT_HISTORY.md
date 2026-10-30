@@ -71,6 +71,7 @@ The objective: turn chaotic, unstructured Instagram data into **clean, structure
 - **Speech-to-text** with Whisper (local), which was dropped in the original plan, is now built: what is said in each video goes into the text tables and into the intel.
 - **First real run (69 videos, last 14 days):** 804 scenes, 25 videos with speech (17 English, 8 Arabic). Two problems showed up: two videos with no sound track crashed the speech step, and Whisper "heard" the word "you" in six music-only videos.
 - **Hard rules instead of fixes after the fact:** rather than patching each problem as it appears, every image and video now ends with one recorded outcome (`ok` / `failed` / `unreadable`, with the reason). Bad files are caught before reading, unexpected errors are retried and then given up, and fixed rules decide what counts as speech. A bad file can no longer stop a run or put garbage in the tables. The same "never crash, retry next run" rule applies to the Haiku step.
+- **First Haiku run (1,808 pieces):** checks on the output found translations where the Arabic side kept only the on-screen text of a video scene, or stayed in English. Fixed with a clearer instruction ("translate the whole text into each language") and a **hard rule on every translation**: each side must be in its language and nothing may be dropped, or the translation is rejected and retried next run.
 - **Analysis scripts numbered in run order:** `1- read_media`, `2- text_tables`, `3- extract_intel`, `4- bank_reports`.
 
 ---
