@@ -43,7 +43,7 @@ Almost everything runs **locally, on this computer**. The one exception is trans
 |---|---|
 | Collection | ✅ Both collectors running together on all 5 banks |
 | Analysis | ✅ Text in images, videos broken into scenes + speech-to-text, English + Arabic text tables, intel per post, comment insights, posts by others, per-bank reports |
-| Quality | ✅ Checked on every run against hand-checked examples (41/41); 3 offline test suites passing |
+| Quality | ✅ Checked on every run against hand-checked examples (41/41); every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
 | Data | 404 posts, 34 stories, 708 media files (~1.6 GB), 309 comments, 331 posts by others. Kept locally, never in the repo. |
 | Running | By hand for now; a scheduler is designed but not switched on |
 | Accounts | Prototype accounts and a 60-day API token ([renewal](instagram/4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal)). Production needs company-owned accounts ([roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)). |
@@ -59,8 +59,9 @@ Read in this order:
 2. **[Project history](instagram/9-%20docs/3-%20PROJECT_HISTORY.md)**: what was built, when, and why
 3. **[Runbook](instagram/9-%20docs/1-%20RUNBOOK.md)**: running it day to day and reading its output
 4. **[Analysis](instagram/6-%20analysis/1-%20README.md)**: how raw data becomes structured text, intel and reports
-5. **[Known limitations](instagram/9-%20docs/2-%20KNOWN_LIMITATIONS.md)**: what each part can and can't do
-6. **[Production roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)**: what's needed to go to production
+5. **[Deduplication](instagram/9-%20docs/5-%20DEDUPLICATION.md)**: how everything is stored exactly once, and checked on every run
+6. **[Known limitations](instagram/9-%20docs/2-%20KNOWN_LIMITATIONS.md)**: what each part can and can't do
+7. **[Production roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)**: what's needed to go to production
 
 ## Security
 

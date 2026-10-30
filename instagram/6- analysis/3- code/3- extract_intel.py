@@ -482,6 +482,47 @@ def check_examples(keywords, path=EXAMPLES_FILE):
 
 
 # =========================================================
+# REPOSTS — the same creative posted again (9- docs/5- DEDUPLICATION.md)
+# =========================================================
+REPOST_MIN_CAPTION = 20          # captions shorter than this are too generic to compare
+
+REPOST_MAX_DIFFERENCE = 6        # picture fingerprints differing in at most 6 of 64 bits = same picture
+
+
+def repost_links(posts, picture_hashes):
+    """
+    {shortcode: the earlier post it repeats}. A post is a repost when the SAME bank posted the
+    SAME caption with the SAME picture before. Same caption alone isn't enough: a weekly
+    greeting reuses its caption with a new picture each time, and those are separate posts.
+    Reposts are kept (each has its own likes and comments) — they're only linked, so reports
+    count the campaign once.
+    """
+
+    links, originals = {}, {}
+
+    for post in sorted(posts, key=lambda p: p["posted_at_utc"] or ""):
+
+        caption = " ".join(normalise(post["caption"] or "").split())
+
+        fingerprint = picture_hashes.get(post["shortcode"])
+
+        if len(caption) < REPOST_MIN_CAPTION or not fingerprint:
+            continue
+
+        same_caption = originals.setdefault((post["bank_id"], caption), [])
+
+        earlier = next((shortcode for shortcode, other in same_caption
+                        if bin(int(fingerprint, 16) ^ int(other, 16)).count("1") <= REPOST_MAX_DIFFERENCE), None)
+
+        if earlier:
+            links[post["shortcode"]] = earlier
+        else:
+            same_caption.append((post["shortcode"], fingerprint))
+
+    return links
+
+
+# =========================================================
 # RUN (rebuilds everything — takes seconds)
 # =========================================================
 def run(store, keywords=None):
@@ -505,6 +546,9 @@ def run(store, keywords=None):
 
     posts = [dict(r) for r in store.db.execute("SELECT * FROM posts")]
 
+    reposts = repost_links(posts, dict(store.db.execute(
+        "SELECT shortcode, picture_hash FROM media WHERE position = 0 AND picture_hash != ''")))
+
     store.db.execute("DELETE FROM intel")
 
     for post in posts:
@@ -516,14 +560,15 @@ def run(store, keywords=None):
         store.db.execute(
             """INSERT INTO intel (shortcode, bank_id, kind, campaign_type, campaign_types, products,
                    offers, amounts, cta, links, segments, partners, valid_until, language,
-                   key_message, summary, evidence, used_media_text, method, processed_at_utc)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   key_message, summary, evidence, used_media_text, repost_of, method, processed_at_utc)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (i["shortcode"], i["bank_id"], i["kind"], i["campaign_type"],
              *(json.dumps(i[k], ensure_ascii=False) for k in
                ("campaign_types", "products", "offers", "amounts", "cta", "links", "segments",
                 "partners", "valid_until")),
              i["language"], i["key_message"], i["summary"],
-             json.dumps(i["evidence"], ensure_ascii=False), i["used_media_text"], METHOD, now),
+             json.dumps(i["evidence"], ensure_ascii=False), i["used_media_text"],
+             reposts.get(post["shortcode"]), METHOD, now),
         )
 
     # ---- comments ----
@@ -568,9 +613,10 @@ def run(store, keywords=None):
 
     store.db.commit()
 
-    log.info("Intel extracted for %d posts/stories (%d with text read from media); comment insights for %d posts; "
-             "%d posts by others.",
-             len(posts), sum(1 for p in posts if media_text.get(p["shortcode"])), len(by_post), len(mentions))
+    log.info("Intel extracted for %d posts/stories (%d with text read from media, %d reposts linked); "
+             "comment insights for %d posts; %d posts by others.",
+             len(posts), sum(1 for p in posts if media_text.get(p["shortcode"])), len(reposts), len(by_post),
+             len(mentions))
 
     # ---- built-in quality checks ----
     correct, total, failures = check_examples(keywords)

@@ -79,6 +79,47 @@ def changed_enough(frame, previous):
     return cv2.absdiff(small, prev_small).mean() >= config.VIDEO_SCENE_CHANGE
 
 
+def picture_hash(img):
+    """
+    64-bit fingerprint of a picture (an "average hash"): shrunk to 8×8 grey, each cell 1 if
+    brighter than average. The same picture resized or re-compressed gives (almost) the same
+    value, so reposts of the same creative can be recognised. Returned as 16 hex characters.
+    """
+
+    small = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (8, 8), interpolation=cv2.INTER_AREA)
+
+    bits = "".join("1" if cell else "0" for cell in (small > small.mean()).flatten())
+
+    return f"{int(bits, 2):016x}"
+
+
+def first_picture(path, kind):
+    """The picture a post opens with: the image itself, or a video's frame at 1 second
+    (the very first frame is often a black fade-in)."""
+
+    if kind != "video":
+        return cv2.imread(path)
+
+    cap = cv2.VideoCapture(path)
+
+    frame = frame_at(cap, int(frame_rate(cap))) if cap.isOpened() else None
+
+    if frame is None and cap.isOpened():
+        frame = frame_at(cap, 0)
+
+    cap.release()
+
+    return frame
+
+
+def fingerprint_of(path, kind):
+    """picture_hash of the picture a post opens with, or None if there's no picture."""
+
+    picture = first_picture(path, kind)
+
+    return None if picture is None else picture_hash(picture)
+
+
 def pixels_changed(frame, previous):
     """Share of pixels that changed — small but sharp changes, like new text on the same background."""
 
@@ -464,7 +505,32 @@ class MediaReader:
     # -----------------------------------------------------
     # run
     # -----------------------------------------------------
+    def fill_picture_hashes(self):
+        """Every downloaded image/video gets its picture fingerprint (media.picture_hash) — all of
+        them, not only the ones read for text, so reposts can be recognised however old the post.
+        Quick: no reading, just the picture. Files that can't be opened get '' (not tried again)."""
+
+        rows = self.store.db.execute(
+            "SELECT shortcode, position, type, local_path FROM media WHERE picture_hash IS NULL AND local_path IS NOT NULL"
+        ).fetchall()
+
+        for r in rows:
+
+            path = os.path.join(config.DATA_DIR, r["local_path"])
+
+            fingerprint = None if check_file(path, r["type"]) else fingerprint_of(path, r["type"])
+
+            self.store.db.execute("UPDATE media SET picture_hash = ? WHERE shortcode = ? AND position = ?",
+                                  (fingerprint or "", r["shortcode"], r["position"]))
+
+        self.store.db.commit()
+
+        if rows:
+            log.info("Picture fingerprints added to %d media item(s).", len(rows))
+
     def run(self, days=None, limit=None):
+
+        self.fill_picture_hashes()
 
         items = self.pending(days, limit)
 

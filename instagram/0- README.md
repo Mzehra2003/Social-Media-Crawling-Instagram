@@ -34,7 +34,7 @@ flowchart LR
 
 Rule: **use the API wherever it can, and the browser only for what the API can't give.** `3- main.py` starts both at the same time.
 
-Each post is stored once (keyed by its Instagram **shortcode**). When both modules see the same post, **API values win** and the browser **only fills empty fields**, except reposts, which only the browser can see.
+**Everything is stored exactly once.** Each post is keyed by its Instagram **shortcode**, and every table has a key the database itself enforces. When both modules see the same post, **API values win** and the browser **only fills empty fields**, except reposts, which only the browser can see. Every run ends with a data check confirming there are no duplicates. How it works: **[9- docs/5- DEDUPLICATION.md](9-%20docs/5-%20DEDUPLICATION.md)**.
 Why two collectors? See **[9- docs/2- KNOWN_LIMITATIONS.md](9-%20docs/2-%20KNOWN_LIMITATIONS.md)**. How the analysis works: **[6- analysis/1- README.md](6-%20analysis/1-%20README.md)**.
 
 ---
@@ -104,7 +104,8 @@ instagram/
 │   ├── 2- KNOWN_LIMITATIONS.md         ← what each collector can/can't get + analysis limits
 │   ├── 3- PROJECT_HISTORY.md           ← what was built, when, and why (decisions)
 │   ├── 4- PRODUCTION_ROADMAP.md        ← what's needed for production (+ scheduler design)
-│   └── 5- ORIGINAL_DESIGN_PLAN.md      ← the original plan (historical)
+│   ├── 5- DEDUPLICATION.md             ← how everything is stored exactly once, and checked every run
+│   └── 6- ORIGINAL_DESIGN_PLAN.md      ← the original plan (historical)
 │
 ├── 10- initial tests/                  ← automatic checks; run after changing code or rules
 │   ├── test_offline.py                 ← browser code and database
@@ -113,7 +114,8 @@ instagram/
 │
 ├── config.py                           ← settings and every folder path (no need to open)
 ├── pipeline/                           ← code shared by all scripts (no need to open)
-│   ├── store.py                        ← saves everything into the database
+│   ├── store.py                        ← saves everything into the database, each record once
+│   ├── integrity.py                    ← data check after every run: no duplicates, no loose rows
 │   ├── media.py                        ← downloads images and videos
 │   ├── mention_filter.py               ← noise rules for posts by others (used while collecting)
 │   ├── textnorm.py                     ← one text clean-up for all matching (Arabic, fancy letters)
@@ -143,10 +145,10 @@ Everything is stored in one SQLite file, `8- data/intel.db`.
 | Table | One row per | Key columns |
 |---|---|---|
 | `posts` | post, reel, carousel or story | `shortcode` (stories: `story_<id>`), `bank_id`, `kind`, `posted_at_utc`, `expires_at_utc`, `caption`, latest `likes` / `comments` (count) / `views` / `reposts`, `extras` (JSON: links, mentions, hashtags, shared posts, collaborators), `sources` (`api`, `browser` or both) |
-| `media` | image or video (each carousel slide) | `shortcode`, `position`, `type`, `local_path` (relative to `8- data/`), `missing` (1 = video with no file yet) |
-| `engagement` | reading of a post's numbers (one per run, last 14 days) | `shortcode`, `collected_at_utc`, `source`, `likes`, `comments`, `views`, `reposts` |
+| `media` | image or video (each carousel slide) | `shortcode`, `position`, `type`, `local_path` (relative to `8- data/`), `missing` (1 = video with no file yet), `picture_hash` (fingerprint, recognises reposts) |
+| `engagement` | reading of a post's numbers, per collector, per run (last 14 days) | `shortcode`, `run_id`, `collected_at_utc`, `source`, `likes`, `comments`, `views`, `reposts` |
 | `comments` | comment or reply | `comment_id`, `shortcode`, `parent_id` (replies), `username`, `text`, `created_at_utc`, `likes`, `is_bank` (1 = written by the bank) |
-| `intel` | post or story (analysis) | `campaign_type`, `products`, `offers`, `amounts`, `cta`, `links`, `segments`, `partners`, `valid_until`, `key_message`, `summary`, `evidence` (why) |
+| `intel` | post or story (analysis) | `campaign_type`, `products`, `offers`, `amounts`, `cta`, `links`, `segments`, `partners`, `valid_until`, `key_message`, `summary`, `evidence` (why), `repost_of` (the earlier post it repeats) |
 | `comment_insights` | post with collected comments (analysis) | `topics` (products customers bring up), `questions`, `bank_replies`, `questions_answered`, `examples` |
 | `media_text` | image or video read by the analysis | `shortcode`, `position`, `text` (clean), `lines_json` (every line read, with confidence), `scenes_json` (videos: each scene's time, screenshot, text, description), `speech`, `speech_language`, `status` (ok / failed / unreadable) + `notes`, `frames_read` |
 | `text_en` / `text_ar` | piece of text per run (caption, image text, video scene, video speech, comment, post by others), in English / in Arabic | `run_id`, `post_id`, `bank_id`, `source`, `item_ref`, `author`, `is_bank`, `text_eng` / `text_ar`, `original_language`, `text_origin` (original / bank's own version / translated), `translation_model`, `posted_at_utc`, `collected_at_utc`, `metadata` (JSON snapshot: likes, comments, views, reposts, link…), `source_hash` |

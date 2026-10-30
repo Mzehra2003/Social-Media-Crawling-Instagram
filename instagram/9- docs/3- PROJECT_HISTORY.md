@@ -17,7 +17,7 @@ Status at handover: the [root README](../../README.md#status). What's left for p
 
 ### 2026-10-22 — Review and design
 - Reviewed the LinkedIn prototype. Found hard-coded API keys, a "last 24 hours only" window that loses posts if a day is missed, and one AI call per image or video frame.
-- Compared the options for Instagram: Meta's official API, open-source scrapers, scraping services, a logged-in browser. **Chose a hybrid** of the official API and a browser. Original plan: [5- ORIGINAL_DESIGN_PLAN.md](5-%20ORIGINAL_DESIGN_PLAN.md).
+- Compared the options for Instagram: Meta's official API, open-source scrapers, scraping services, a logged-in browser. **Chose a hybrid** of the official API and a browser. Original plan: [6- ORIGINAL_DESIGN_PLAN.md](6-%20ORIGINAL_DESIGN_PLAN.md).
 
 ### 2026-10-23 — Foundation and browser collector
 - Shared foundation: `config.py` (settings), the bank list as data (now `1- collection_rules.yaml`), `pipeline/store.py` (one database: no duplicates, merge rules, gap finding, run log), `pipeline/media.py` (downloads).
@@ -74,6 +74,15 @@ The objective: turn chaotic, unstructured Instagram data into **clean, structure
 - **First Haiku run (1,808 pieces):** checks on the output found translations where the Arabic side kept only the on-screen text of a video scene, or stayed in English. Fixed with a clearer instruction ("translate the whole text into each language") and a **hard rule on every translation**: each side must be in its language and nothing may be dropped, or the translation is rejected and retried next run.
 - **Analysis scripts numbered in run order:** `1- read_media`, `2- text_tables`, `3- extract_intel`, `4- bank_reports`.
 
+### 2026-10-30 — Deduplication: every record stored exactly once
+An audit of the database showed that most tables were already protected by unique keys, but found four gaps: repeated engagement readings within one run, read-then-write code that could race when both collectors write at once, collaboration posts stored both as a bank's own post and as a post by others, and reposts of the same creative counted twice in reports. Fixed by:
+- **Database-enforced keys for every table**, including `engagement` (one reading per post, per collector, per run). Every run has one run ID, shared by both collectors and the analysis.
+- **Atomic writes:** single `INSERT … ON CONFLICT` statements, and one locked transaction for the post merge, so concurrent writers can't race.
+- **Reposts linked, not deleted:** same bank, same caption and same picture (64-bit picture fingerprint). Reports count the campaign once.
+- **Collaboration posts** stored once, as the bank's own post.
+- **A data check after every run** (`pipeline/integrity.py`): no duplicate keys, no loose rows.
+- Applied to the existing data: 37 repeated readings removed, 4 collaboration posts resolved, 1 repost linked; the data check is clean. Full method: [5- DEDUPLICATION.md](5-%20DEDUPLICATION.md).
+
 ---
 
 ## Key decisions
@@ -90,6 +99,8 @@ The objective: turn chaotic, unstructured Instagram data into **clean, structure
 | **Analysis by keyword rules, not AI** | Seconds per run, every result explained, editable by non-coders. A local AI model would take hours a day on a laptop. | An AI model per post (LinkedIn approach); local AI model |
 | **Claude Haiku for translation and scene descriptions (first attempt)** | Every piece of text is needed in English and Arabic. Haiku is Anthropic's fastest, lightest model, suited to many short texts; each different text is translated once. Everything else runs locally. | Local translation models (weaker on Gulf Arabic, slow on a laptop) |
 | **Videos: scenes on picture OR text change, plus speech** | Offers often appear as new text on the same background, or are only spoken. A quick local look picks the moments; only those are read. | A frame every N seconds (misses or repeats); every frame to an AI model (LinkedIn approach) |
+| **Uniqueness enforced by the database; every write atomic** | Code can have bugs; a unique key can't be bypassed. Atomic writes stay correct with two collectors today and many workers in production, and carry over unchanged to PostgreSQL. See [5- DEDUPLICATION.md](5-%20DEDUPLICATION.md). | Checking for duplicates in code; cleaning duplicates up afterwards |
+| **Reposts linked, not deleted** | A repost is a real post with its own engagement; linking keeps the data and still counts the campaign once | Deleting reposts; matching on caption alone (would merge weekly greetings with new pictures) |
 | **Hard rules for every media file** | Whatever Instagram sends (no sound, broken file, music only), each item ends with a recorded outcome and reason; the run never crashes and nothing waits for someone to notice | Fixing each problem after it appears |
 | **Quality checks inside the system** | Mistakes are caught automatically (reference examples, keyword check), not by someone spotting them | Manual review |
 | **Run by hand; scheduling deferred** | The deployment machine is undecided. A scheduler is designed and tested in the roadmap. | Built-in scheduler |

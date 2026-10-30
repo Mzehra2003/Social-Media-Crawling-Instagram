@@ -1,14 +1,20 @@
 # =========================================================
 # STORE — the shared database both modules write to
 # =========================================================
-# - posts are keyed by shortcode → re-running never duplicates
+# NO DUPLICATES (9- docs/5- DEDUPLICATION.md):
+# - every table has a natural key built from Instagram's own IDs, and the
+#   DATABASE enforces it (primary key / unique index) — never the code alone
+# - every write is one atomic step: a single INSERT … ON CONFLICT, or a
+#   read-merge-write inside one transaction — so collectors writing at the
+#   same time can't race each other
 # - merge rules: API values win; browser only fills empty fields
-# - runs table records every collection attempt (health + gaps)
-# - find_gaps() tells Module 2 exactly what is missing
 #
+# Also: runs table records every collection attempt (health + gaps);
+# find_gaps() tells Module 2 exactly what is missing.
 # SQLite now; the same SQL moves to Postgres later.
 # =========================================================
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import config
@@ -35,10 +41,12 @@ CREATE TABLE IF NOT EXISTS posts (
     comments_checked_at_utc TEXT          -- last time comment text was collected
 );
 
--- engagement over time: one row each time a post's numbers are read
+-- engagement over time: one reading per post, per collector, per run
+-- (unique: shortcode + source + run_id — a later reading in the same run replaces the earlier one)
 CREATE TABLE IF NOT EXISTS engagement (
     shortcode         TEXT NOT NULL,
     collected_at_utc  TEXT NOT NULL,
+    run_id            TEXT,               -- when the run started (UTC), same as in text_en / text_ar
     source            TEXT,               -- api / browser
     likes             INTEGER,
     comments          INTEGER,
@@ -119,6 +127,7 @@ CREATE TABLE IF NOT EXISTS intel (
     summary           TEXT,               -- one line built from the fields above
     evidence          TEXT,               -- JSON: which keywords matched, and where
     used_media_text   INTEGER,            -- 1 = text read inside images/video was available
+    repost_of         TEXT,               -- the earlier post this one repeats (same caption + picture)
     method            TEXT,               -- e.g. "rules v1 (2- label_rules.yaml)"
     processed_at_utc  TEXT
 );
@@ -163,6 +172,8 @@ CREATE TABLE IF NOT EXISTS media (
     local_path     TEXT,                  -- relative to 8- data/
     missing        INTEGER DEFAULT 0,     -- 1 = video exists but no file → browser gap
     source         TEXT,
+    picture_hash   TEXT,                  -- fingerprint of the picture (video: frame at 1 s), added by
+                                          -- the analysis; recognises reposts of the same creative
     PRIMARY KEY (shortcode, position)
 );
 
@@ -229,6 +240,8 @@ ENGAGEMENT_FIELDS = ("likes", "comments", "views", "reposts")
 
 MEDIA_FIELDS = ("type", "url", "thumbnail_url", "local_path")
 
+RUN_GAP = timedelta(minutes=30)   # older engagement readings this close together came from one run
+
 
 def utcnow():
     return datetime.now(timezone.utc).isoformat()
@@ -271,9 +284,70 @@ class Store:
             ("media_text", "status", "TEXT"),
             ("media_text", "notes", "TEXT"),
             ("media_text", "attempts", "INTEGER"),
+            ("engagement", "run_id", "TEXT"),
+            ("media", "picture_hash", "TEXT"),
+            ("intel", "repost_of", "TEXT"),
         ):
             if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+        self.db.commit()
+
+        self._upgrade_engagement()
+
+        # older databases: a bank's own post (e.g. a collaboration) is never also a "post by others"
+        with self.transaction():
+            self.db.execute("""DELETE FROM mentions WHERE EXISTS (SELECT 1 FROM posts p
+                                   WHERE p.shortcode = mentions.shortcode AND p.bank_id = mentions.bank_id)""")
+
+    def _upgrade_engagement(self):
+        """
+        Databases from before engagement had a run_id: readings of the same post by the same
+        collector less than RUN_GAP apart came from one run → keep the last one, then give each
+        old reading a run_id. After that the database itself enforces one reading per post,
+        collector and run.
+        """
+
+        with self.transaction():
+
+            old = self.db.execute(
+                """SELECT rowid, shortcode, source, collected_at_utc FROM engagement
+                   WHERE run_id IS NULL ORDER BY shortcode, source, collected_at_utc"""
+            ).fetchall()
+
+            for earlier, later in zip(old, old[1:]):
+                same_run = (
+                    (earlier["shortcode"], earlier["source"]) == (later["shortcode"], later["source"])
+                    and datetime.fromisoformat(later["collected_at_utc"])
+                    - datetime.fromisoformat(earlier["collected_at_utc"]) < RUN_GAP
+                )
+                if same_run:
+                    self.db.execute("DELETE FROM engagement WHERE rowid = ?", (earlier["rowid"],))
+
+            self.db.execute("UPDATE engagement SET run_id = collected_at_utc WHERE run_id IS NULL")
+
+            self.db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_engagement ON engagement (shortcode, source, run_id)"
+            )
+
+    @contextmanager
+    def transaction(self):
+        """
+        One atomic write. BEGIN IMMEDIATE takes the write lock before reading, so another
+        process can't slip in between our read and our write (no read-then-write races);
+        it waits instead (up to the 60 s timeout). Everything is undone if anything fails.
+        """
+
+        if self.db.in_transaction:   # finish any write still open, so ours starts clean
+            self.db.commit()
+
+        self.db.execute("BEGIN IMMEDIATE")
+
+        try:
+            yield
+        except BaseException:
+            self.db.rollback()
+            raise
 
         self.db.commit()
 
@@ -284,7 +358,13 @@ class Store:
     # SAVE A POST (insert or merge)
     # =====================================================
     def upsert(self, record):
-        """Save one standard post record. Safe to call any number of times."""
+        """Save one standard post record. Safe to call any number of times, from any process:
+        the read-merge-write happens in one transaction."""
+
+        with self.transaction():
+            self._upsert(record)
+
+    def _upsert(self, record):
 
         shortcode = record["shortcode"]
 
@@ -354,93 +434,107 @@ class Store:
         for position, item in enumerate(record.get("media") or []):
             self._upsert_media(shortcode, position, item, source)
 
-        # engagement history: keep every reading, never overwrite
+        # a bank's own post (incl. a collaboration it co-published) is never also a "post by others"
+        self.db.execute("DELETE FROM mentions WHERE shortcode = ? AND bank_id = ?", (shortcode, record["bank_id"]))
+
+        # engagement history: one reading per post, per collector, per run (the latest one wins)
         if record.get("kind") != "story" and any(
             record.get(f) is not None for f in ENGAGEMENT_FIELDS
         ):
             self.db.execute(
-                """INSERT INTO engagement (shortcode, collected_at_utc, source,
+                """INSERT INTO engagement (shortcode, collected_at_utc, run_id, source,
                        likes, comments, views, reposts)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (shortcode, now, source, *(record.get(f) for f in ENGAGEMENT_FIELDS)),
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT (shortcode, source, run_id) DO UPDATE SET
+                       collected_at_utc = excluded.collected_at_utc,
+                       likes = excluded.likes, comments = excluded.comments,
+                       views = excluded.views, reposts = excluded.reposts""",
+                (shortcode, now, config.RUN_ID, source, *(record.get(f) for f in ENGAGEMENT_FIELDS)),
             )
-
-        self.db.commit()
 
     # =====================================================
     # COMMENTS
     # =====================================================
     def save_comments(self, shortcode, bank_id, comments):
-        """Save comment text (insert or update likes/replies). Returns how many are new."""
+        """Save comment text: new comments are added, known ones get their likes/replies
+        refreshed (one row per comment_id). Returns how many are new."""
 
         now = utcnow()
 
-        new = 0
+        with self.transaction():
 
-        for c in comments:
+            known = self._existing("comments", "comment_id", [c["comment_id"] for c in comments])
 
-            exists = self.db.execute(
-                "SELECT 1 FROM comments WHERE comment_id = ?", (c["comment_id"],)
-            ).fetchone()
-
-            if exists:
-                self.db.execute(
-                    "UPDATE comments SET likes = ?, replies = ?, collected_at_utc = ? WHERE comment_id = ?",
-                    (c.get("likes"), c.get("replies"), now, c["comment_id"]),
-                )
-            else:
-                new += 1
+            for c in comments:
                 self.db.execute(
                     """INSERT INTO comments (comment_id, shortcode, bank_id, parent_id, username,
                            text, created_at_utc, likes, replies, is_bank, collected_at_utc)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT (comment_id) DO UPDATE SET
+                           likes = excluded.likes, replies = excluded.replies,
+                           collected_at_utc = excluded.collected_at_utc""",
                     (c["comment_id"], shortcode, bank_id, c.get("parent_id"), c.get("username"),
                      c.get("text"), c.get("created_at_utc"), c.get("likes"), c.get("replies"),
                      int(bool(c.get("is_bank"))), now),
                 )
 
-        self.db.execute(
-            "UPDATE posts SET comments_checked_at_utc = ? WHERE shortcode = ?", (now, shortcode)
-        )
+            self.db.execute(
+                "UPDATE posts SET comments_checked_at_utc = ? WHERE shortcode = ?", (now, shortcode)
+            )
 
-        self.db.commit()
+        return len({c["comment_id"] for c in comments} - known)
 
-        return new
+    def _existing(self, table, column, values):
+        """Which of these key values are already stored (to count what's new)."""
+
+        found = set()
+
+        for i in range(0, len(values), 500):   # SQLite limits how many values one query takes
+            chunk = values[i:i + 500]
+            found |= {r[0] for r in self.db.execute(
+                f"SELECT {column} FROM {table} WHERE {column} IN ({','.join('?' * len(chunk))})", chunk)}
+
+        return found
 
     # =====================================================
     # MENTIONS (posts by other users about a bank)
     # =====================================================
     def save_mentions(self, mentions):
-        """Insert new posts by others; for known ones refresh the numbers (and fill a missing date)."""
+        """Save posts by others: one row per post and bank it's about. New ones are added; known
+        ones get their numbers refreshed (and a missing date filled). A post that is already one
+        of that bank's own posts (e.g. a collaboration) is skipped. Returns how many are new."""
 
         now = utcnow()
 
         new = 0
 
-        for m in mentions:
+        with self.transaction():
 
-            exists = self.db.execute(
-                "SELECT 1 FROM mentions WHERE shortcode = ? AND bank_id = ?", (m["shortcode"], m["bank_id"])
-            ).fetchone()
+            for m in mentions:
 
-            if exists:
-                self.db.execute(
-                    """UPDATE mentions SET likes = COALESCE(?, likes), comments = COALESCE(?, comments),
-                           posted_at_utc = COALESCE(posted_at_utc, ?), last_seen_utc = ?
-                       WHERE shortcode = ? AND bank_id = ?""",
-                    (m["likes"], m["comments"], m["posted_at_utc"], now, m["shortcode"], m["bank_id"]),
-                )
-            else:
-                new += 1
+                own_post = self.db.execute("SELECT 1 FROM posts WHERE shortcode = ? AND bank_id = ?",
+                                           (m["shortcode"], m["bank_id"])).fetchone()
+
+                if own_post:
+                    continue
+
+                known = self.db.execute("SELECT 1 FROM mentions WHERE shortcode = ? AND bank_id = ?",
+                                        (m["shortcode"], m["bank_id"])).fetchone()
+
+                new += 0 if known else 1
+
                 self.db.execute(
                     """INSERT INTO mentions (shortcode, bank_id, author, found_via, kind, posted_at_utc,
                            caption, likes, comments, first_seen_utc, last_seen_utc)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT (shortcode, bank_id) DO UPDATE SET
+                           likes = COALESCE(excluded.likes, likes),
+                           comments = COALESCE(excluded.comments, comments),
+                           posted_at_utc = COALESCE(posted_at_utc, excluded.posted_at_utc),
+                           last_seen_utc = excluded.last_seen_utc""",
                     (m["shortcode"], m["bank_id"], m["author"], m["found_via"], m["kind"],
                      m["posted_at_utc"], m["caption"], m["likes"], m["comments"], now, now),
                 )
-
-        self.db.commit()
 
         return new
 

@@ -342,7 +342,12 @@ check("API keeps likes/views; browser supplies reposts", tuple(row) == (10, 900,
 store6.upsert(dict(base, shortcode="P1", source="browser", reposts=9))
 check("browser keeps reposts up to date (only source for them)",
       store6.db.execute("SELECT reposts FROM posts WHERE shortcode='P1'").fetchone()[0] == 9)
-check("every reading kept in engagement history",
+check("engagement: one reading per collector per run (the browser's second reading replaced its first)",
+      [tuple(r) for r in store6.db.execute("SELECT source, reposts FROM engagement WHERE shortcode='P1' ORDER BY source")]
+      == [("api", None), ("browser", 9)])
+config.RUN_ID = "next-run"
+store6.upsert(dict(base, shortcode="P1", source="browser", reposts=12))
+check("engagement: every run's reading kept as history",
       store6.db.execute("SELECT COUNT(*) FROM engagement WHERE shortcode='P1'").fetchone()[0] == 3)
 store6.upsert(dict(base, shortcode="S1", kind="story", source="browser"))
 check("stories have no engagement rows",
@@ -456,6 +461,84 @@ check("a bank with mentions configured is due for a search", store7.find_gaps([M
 run = store7.start_run("adcb", "browser", "mentions")
 store7.finish_run(run, 2, True)
 check("…and not again within 12 hours", store7.find_gaps([MBANK])["mentions"] == [])
+
+
+# ---------------------------------------------------------
+# NO DUPLICATES (9- docs/5- DEDUPLICATION.md)
+# ---------------------------------------------------------
+import sqlite3  # noqa: E402
+import threading  # noqa: E402
+
+from pipeline import integrity  # noqa: E402
+
+DEDUP_DB = os.path.join(TMP, "dedup.db")
+Store(DEDUP_DB).close()
+
+# two collectors writing the same posts at the same moment (separate connections, like the two processes)
+errors = []
+
+
+def collector(source):
+    own = Store(DEDUP_DB)
+    try:
+        for n in range(30):
+            own.upsert({"shortcode": f"RACE{n}", "bank_id": "adcb", "kind": "image", "source": source,
+                        "likes": n, "media": [{"type": "image", "url": f"u{n}"}]})
+            own.save_comments(f"RACE{n}", "adcb", [{"comment_id": f"c{n}", "text": "hi"}])
+    except Exception as e:
+        errors.append(e)
+    own.close()
+
+
+threads = [threading.Thread(target=collector, args=(s,)) for s in ("api", "browser")]
+[t.start() for t in threads]
+[t.join() for t in threads]
+dedup = Store(DEDUP_DB)
+check("two collectors writing the same posts at once: no errors, one row per post / media item / comment",
+      not errors and [dedup.db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("posts", "media", "comments")]
+      == [30, 30, 30])
+check("…and one engagement reading per post per collector in this run",
+      dedup.db.execute("SELECT COUNT(*) FROM engagement").fetchone()[0] == 60)
+
+check("comments seen again: refreshed, not added again",
+      dedup.save_comments("RACE0", "adcb", [{"comment_id": "c0", "text": "hi", "likes": 5}]) == 0
+      and dedup.db.execute("SELECT likes FROM comments WHERE comment_id = 'c0'").fetchone()[0] == 5)
+
+mention = {"shortcode": "RACE1", "bank_id": "adcb", "author": "forbes", "found_via": "search", "kind": "image",
+           "posted_at_utc": None, "caption": "x", "likes": 1, "comments": 0}
+check("a bank's own post (e.g. a collaboration) is not saved again as a post by others",
+      dedup.save_mentions([mention]) == 0
+      and dedup.db.execute("SELECT COUNT(*) FROM mentions").fetchone()[0] == 0)
+dedup.save_mentions([dict(mention, shortcode="LATER")])
+dedup.upsert({"shortcode": "LATER", "bank_id": "adcb", "kind": "image", "source": "browser", "media": []})
+check("…and if the post by others came first, collecting the bank's post removes it",
+      dedup.db.execute("SELECT COUNT(*) FROM mentions").fetchone()[0] == 0)
+
+check("data check: clean database → no problems", integrity.problems(dedup.db) == [])
+dedup.db.execute("INSERT INTO media (shortcode, position, type) VALUES ('GHOST', 0, 'image')")
+check("data check: a loose row is reported", integrity.problems(dedup.db) == ["1 media without its post"])
+dedup.close()
+
+# databases from before run ids: repeated readings from one run collapse, then the key is enforced
+OLD_DB = os.path.join(TMP, "old.db")
+old = sqlite3.connect(OLD_DB)
+old.executescript("""CREATE TABLE engagement (shortcode TEXT NOT NULL, collected_at_utc TEXT NOT NULL,
+                         source TEXT, likes INTEGER, comments INTEGER, views INTEGER, reposts INTEGER);
+                     INSERT INTO engagement VALUES ('P', '2026-10-27T05:30:00+00:00', 'browser', 1, 0, 0, 0);
+                     INSERT INTO engagement VALUES ('P', '2026-10-27T05:40:00+00:00', 'browser', 2, 0, 0, 0);
+                     INSERT INTO engagement VALUES ('P', '2026-10-28T05:30:00+00:00', 'browser', 3, 0, 0, 0);""")
+old.commit()
+old.close()
+upgraded = Store(OLD_DB)
+check("older database upgraded: 2 readings 10 min apart (one run) → 1, next day's reading kept",
+      [r[0] for r in upgraded.db.execute("SELECT likes FROM engagement ORDER BY collected_at_utc")] == [2, 3])
+try:
+    upgraded.db.execute("INSERT INTO engagement (shortcode, collected_at_utc, run_id, source) "
+                        "VALUES ('P', 'x', '2026-10-28T05:30:00+00:00', 'browser')")
+    check("…and the database itself now refuses a duplicate reading", False)
+except sqlite3.IntegrityError:
+    check("…and the database itself now refuses a duplicate reading", True)
+upgraded.close()
 
 
 print("\nALL TESTS PASSED" if not check.failed else "\nSOME TESTS FAILED")

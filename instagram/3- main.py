@@ -23,6 +23,8 @@
 #                       keyword rules, seconds; checked against hand-checked examples
 #   4- bank_reports.py  one report per bank + a cross-bank overview (8- data/reports/<date>/)
 #
+# DATA CHECK — confirms no duplicates and no loose rows (pipeline/integrity.py)
+#
 # If there's no API token in instagram/.env, the API is skipped and the
 # browser collects everything.
 #
@@ -43,6 +45,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config  # noqa: E402
+from pipeline import integrity  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
 
@@ -200,6 +203,8 @@ def main():
 
     started_at = datetime.now(timezone.utc).isoformat()
 
+    env["IG_RUN_ID"] = started_at   # one run id for both collectors and the analysis (config.RUN_ID)
+
     needs_human = False
 
     # ---- 1. both collectors at the same time ----
@@ -260,7 +265,28 @@ def main():
     print("\n========== Analysis 4/4: reports ==========", flush=True)
     start(BANK_REPORTS, env).wait()
 
+    # ---- data check: no duplicates, no loose rows ----
+    data_check()
+
     sys.exit(NEEDS_HUMAN_EXIT_CODE if needs_human else 0)
+
+
+def data_check():
+    """Confirm the database holds no duplicates and no loose rows (9- docs/5- DEDUPLICATION.md)."""
+
+    store = Store()
+
+    found = integrity.problems(store.db)
+
+    store.close()
+
+    text = ("✅ Data check: no duplicates, no loose rows." if not found
+            else "⚠️  Data check found problems:\n" + "\n".join(f"  • {p}" for p in found))
+
+    print("\n" + text, flush=True)
+
+    with open(os.path.join(config.LOG_DIR, f"summary_{datetime.now():%Y_%m_%d}.log"), "a", encoding="utf-8") as f:
+        f.write(text + "\n")
 
 
 if __name__ == "__main__":

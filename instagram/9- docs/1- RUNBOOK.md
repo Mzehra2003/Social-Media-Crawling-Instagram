@@ -119,6 +119,8 @@ Creates `instagram/8- data/exports/instagram_export_<date>.xlsx`:
 | `caught up and covered the last 14 days — stopping scroll` | Caught up with the last run, and re-read recent posts | — |
 | `Comments <post>` → `69 comments (69 new, 1 by the bank)` | Comment text collected for that post | — |
 | `Reference examples: 41/41 correct` | The keyword rules still give the hand-checked answers | If below N/N: the log lists what went wrong; fix the keywords (see [6- analysis/1- README.md](../6-%20analysis/1-%20README.md)) |
+| `✅ Data check: no duplicates, no loose rows.` | The end of every run: every record is stored exactly once ([5- DEDUPLICATION.md](5-%20DEDUPLICATION.md)) | — |
+| `⚠️ Data check found problems: …` | A duplicate key or a loose row was found; each problem is named | Report it with the log; the data itself is kept, nothing is deleted automatically |
 | `Text tables: N piece(s) saved … translations: N new, N reused, N waiting` | This run's text saved in `text_en` + `text_ar`; "waiting" = no translation yet | If "waiting" and "no ANTHROPIC_API_KEY": add the key (see [6- analysis/2- SETUP.md](../6-%20analysis/2-%20SETUP.md)) |
 | `Haiku key rejected` | The Anthropic key in `instagram/.env` is wrong or no longer active | Fix the key in the Anthropic Console; the next run fills in what's missing |
 | `2- label_rules.yaml: …` (warning) | The keyword file has an entry likely to cause wrong matches (e.g. an unquoted `off`) | Fix the line the warning names |

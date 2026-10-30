@@ -16,9 +16,9 @@ Four steps, one script each, run in this order by `../3- main.py` after collecti
 
 | Step | Script (`3- code/`) | What it does | Reads | Writes | Runs |
 |---|---|---|---|---|---|
-| **1. Images and videos** | `1- read_media.py` | Text inside images; each video broken into **scenes** (a screenshot + its text) whenever the picture or the text on screen changes; **speech** turned into text | image and video files (`media`) | `media_text`, screenshots in `8- data/media/<bank>/<post>/scenes/` | locally |
+| **1. Images and videos** | `1- read_media.py` | Text inside images; each video broken into **scenes** (a screenshot + its text) whenever the picture or the text on screen changes; **speech** turned into text; a **picture fingerprint** for every file (recognises reposts) | image and video files (`media`) | `media_text`, `media.picture_hash`, screenshots in `8- data/media/<bank>/<post>/scenes/` | locally |
 | **2. English + Arabic text** | `2- text_tables.py` | Every piece of text (captions, image text, video scenes, speech, comments, posts by others) in **both languages**, with a snapshot of its numbers every run | `posts`, `media_text`, `comments`, `mentions` | **`text_en`**, **`text_ar`** | Claude Haiku |
-| **3. Intel** | `3- extract_intel.py` | Per post/story: campaign type, products, offer, CTA, segment, partners, end date, key message, summary. Comment insights (what customers ask, bank replies). The same fields for posts by others. | `posts`, `media_text`, `comments`, `mentions` | `intel`, `comment_insights`, `mention_insights` | locally |
+| **3. Intel** | `3- extract_intel.py` | Per post/story: campaign type, products, offer, CTA, segment, partners, end date, key message, summary. Comment insights (what customers ask, bank replies). The same fields for posts by others. **Reposts** (same bank, caption and picture) linked to the original, so reports count them once. | `posts`, `media_text`, `comments`, `mentions` | `intel`, `comment_insights`, `mention_insights` | locally |
 | **4. Reports** | `4- bank_reports.py` | One report per bank + a cross-bank overview: activity, campaign mix, every offer, best-performing posts, what customers say, what others post, SWOT signals | everything above | `8- data/reports/<date>/` | locally |
 
 ---

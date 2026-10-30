@@ -7,6 +7,7 @@
 #   secrets  → .env (never committed)
 # =========================================================
 import os
+from datetime import datetime, timezone
 
 import yaml
 from dotenv import load_dotenv
@@ -68,6 +69,14 @@ BROWSER_PROFILE_DIR = os.path.join(LOGIN_DIR, "ig_profile")
 
 for folder in (DATA_DIR, MEDIA_DIR, RAW_DIR, LOG_DIR, LOGIN_DIR):
     os.makedirs(folder, exist_ok=True)
+
+
+# =========================================================
+# RUN ID — when this run started (UTC). 3- main.py sets it for both
+# collectors and the analysis, so everything from one run shares it;
+# a script started on its own gets its own.
+# =========================================================
+RUN_ID = os.getenv("IG_RUN_ID") or datetime.now(timezone.utc).isoformat()
 
 
 # =========================================================

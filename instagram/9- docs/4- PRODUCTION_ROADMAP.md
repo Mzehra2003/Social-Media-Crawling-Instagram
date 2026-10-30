@@ -31,11 +31,12 @@ For what exists today, see [../0- README.md](../0-%20README.md). For what was do
 
 | # | Task | Why | Where |
 |---|---|---|---|
-| 3.1 | **SQLite → Postgres** (or the platform's database) | Multiple writers, larger volumes, shared access | `pipeline/store.py` only (plain SQL) |
+| 3.1 | **SQLite → Postgres** (or the platform's database) | Multiple writers, larger volumes, shared access. The unique keys and `ON CONFLICT` writes carry over unchanged; the post merge's locked transaction becomes `SELECT … FOR UPDATE`. | `pipeline/store.py` only (plain SQL) |
 | 3.2 | **Media → cloud storage** (S3/Azure Blob) | Media volume grows with every run | `pipeline/media.py` only |
 | 3.3 | **More banks**, including global ones | Add entries to `1- collection_rules.yaml`. `country`, `region`, `timezone`, `languages` are already there. | `1- collection_rules.yaml` |
 | 3.4 | **Scale limits:** API ≈150 calls/hour (≈2 calls per bank per run). The browser needs about 2 visits per bank (stories + profile) plus 2 every 12 hours for posts by others, plus 1 per post whose comments are due, capped at 50 visits/run. At large scale, run the browser with several accounts in parallel, or collect comments only for priority banks. | Avoid hitting Meta's limits and getting browser accounts challenged | `config.py` |
-| 3.5 | **History backfill**, if analysis needs data from more than 14 days before the first run | A bank's first run goes back 14 days (`ENGAGEMENT_TRACK_DAYS`) | `config.py` |
+| 3.5 | **Retention for the snapshot tables:** `text_en` / `text_ar` keep a full snapshot per run (about 1,800 rows per run for 5 banks). At hundreds of banks and daily runs, keep every run for e.g. 90 days and one per week after that. Deduplication itself already holds at any scale ([5- DEDUPLICATION.md](5-%20DEDUPLICATION.md)). | Keeps the two text tables a manageable size without losing the history | `6- analysis/3- code/2- text_tables.py`, `config.py` |
+| 3.6 | **History backfill**, if analysis needs data from more than 14 days before the first run | A bank's first run goes back 14 days (`ENGAGEMENT_TRACK_DAYS`) | `config.py` |
 
 ## 4. Connecting to the larger system
 

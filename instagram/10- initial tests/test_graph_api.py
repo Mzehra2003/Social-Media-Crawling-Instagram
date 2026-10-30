@@ -133,6 +133,7 @@ OLDER_PAGE = {"business_discovery": {"media": {
     "paging": {"cursors": {"after": "D"}}}}}
 session = FakeSession([ME, NEW_PAGE, OLDER_PAGE])
 collector = api.GraphAPICollector(store, download=False, session=session)
+config.RUN_ID = "second-run"
 collector.run([BANK])
 check("second run re-reads the last 14 days, then stops (2 pages)", len(session.calls) == 3)
 history = store.db.execute(

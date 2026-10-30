@@ -60,7 +60,7 @@ def gather(db, bank, since):
 
     rows = [dict(r) for r in db.execute(
         """SELECT p.*, i.campaign_type, i.products, i.offers, i.amounts, i.cta, i.segments,
-                  i.partners, i.valid_until, i.key_message,
+                  i.partners, i.valid_until, i.key_message, i.repost_of,
                   ci.comments_analysed, ci.questions, ci.topics, ci.bank_replies,
                   ci.questions_answered, ci.examples
            FROM posts p
@@ -78,9 +78,12 @@ def gather(db, bank, since):
     def score(p):
         return (p["likes"] or 0) + 3 * (p["comments"] or 0)
 
+    # a repost (same caption + picture again) is the same campaign: its offers and campaign type count once
+    originals = [r for r in rows if not r["repost_of"]]
+
     offers = []
 
-    for r in rows:
+    for r in originals:
         for o in as_list(r["offers"]):
             offers.append({"text": o, "kind": r["kind"], "date": uae_date(r["posted_at_utc"]),
                            "valid_until": ", ".join(as_list(r["valid_until"])),
@@ -100,7 +103,7 @@ def gather(db, bank, since):
         topics.update(json.loads(p["topics"]) if p["topics"] else {})
         examples += as_list(p["examples"])
 
-    by_type = Counter(r["campaign_type"] or "other" for r in rows)
+    by_type = Counter(r["campaign_type"] or "other" for r in originals)
 
     # average engagement per campaign type (posts only — stories have no public numbers)
     type_engagement = {}

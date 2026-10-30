@@ -96,6 +96,14 @@ check("video: read cap respected, reads spread across the video",
       reads == 2 and [at for at, _, _ in scenes] == [0.0, 3.0])
 config.VIDEO_MAX_READS = 15
 
+picture = np.zeros((400, 400, 3), np.uint8)
+cv2.putText(picture, "AED 800", (20, 220), cv2.FONT_HERSHEY_SIMPLEX, 3, (255, 255, 255), 8)
+other = np.zeros((400, 400, 3), np.uint8)
+cv2.circle(other, (300, 100), 80, (255, 255, 255), -1)
+same_resized = cv2.resize(picture, (180, 180))
+check("picture fingerprint: the same picture resized matches, a different picture doesn't",
+      rm.picture_hash(picture) == rm.picture_hash(same_resized) and rm.picture_hash(picture) != rm.picture_hash(other))
+
 big = np.zeros((2000, 1000, 3), np.uint8)
 check("large images shrunk before reading", max(rm.shrink(big).shape[:2]) == config.OCR_IMAGE_MAX_SIDE)
 
@@ -372,6 +380,21 @@ check("Arabic: offer, product, CTA (incl. Arabic digits and spelling variants)",
 collab = intel("Proud partners at Yas Marina Circuit @mclaren_abudhabi @adcb",
                extras={"collaborators": ["mclaren_abudhabi"]})
 check("partners: mentions + collaborators, bank itself excluded", collab["partners"] == ["mclaren_abudhabi"])
+
+caption = "Make an impact with every deposit. Open a Sustainable Deposit today."
+friday = "Jumu'ah Mubarak from all of us — may your Friday be blessed."
+posts_for_reposts = [
+    {"shortcode": "A", "bank_id": "enbd", "caption": caption, "posted_at_utc": "2026-10-08"},
+    {"shortcode": "B", "bank_id": "enbd", "caption": caption, "posted_at_utc": "2026-10-16"},   # same picture
+    {"shortcode": "C", "bank_id": "adib", "caption": friday, "posted_at_utc": "2026-10-09"},
+    {"shortcode": "D", "bank_id": "adib", "caption": friday, "posted_at_utc": "2026-10-16"},    # new picture
+    {"shortcode": "E", "bank_id": "fab", "caption": caption, "posted_at_utc": "2026-10-17"},    # other bank
+]
+fingerprints = {"A": "ff00ff00ff00ff00", "B": "ff00ff00ff00ff01", "C": "0f0f0f0f0f0f0f0f",
+                "D": "f0f0f0f0f0f0f0f0", "E": "ff00ff00ff00ff00"}
+check("reposts: same bank + same caption + same picture is linked to the earlier post; "
+      "a weekly caption with a new picture or another bank's post is not",
+      ei.repost_links(posts_for_reposts, fingerprints) == {"B": "A"})
 
 check("every result explains itself (evidence)", "cashback" in youth["evidence"]["campaign_types"]["promotion / offer"])
 
