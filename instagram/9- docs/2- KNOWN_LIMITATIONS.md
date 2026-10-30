@@ -81,5 +81,5 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 ## 8. Prototype setup
 
 - **API token:** lasts 60 days (expiry and renewal: [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal)). When it expires, the browser collects everything until it's renewed.
-- **One Instagram account** (`@uaecompwatch`) is used by both modules. If Instagram restricts it because of the browser, both stop. Production fix: [PRODUCTION_ROADMAP.md § 1](4-%20PRODUCTION_ROADMAP.md#1-accounts-and-access-do-first).
+- **One Instagram account** is used by both modules. If Instagram restricts it because of the browser, both stop. Production fix: [PRODUCTION_ROADMAP.md § 1](4-%20PRODUCTION_ROADMAP.md#1-accounts-and-access-do-first).
 - **History:** a bank's first run goes back 14 days. Story highlights and follower lists aren't collected.

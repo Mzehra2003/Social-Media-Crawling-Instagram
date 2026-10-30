@@ -11,7 +11,7 @@ For what exists today, see [../0- README.md](../0-%20README.md). For what was do
 
 | # | Task | Why | Where |
 |---|---|---|---|
-| 1.1 | **Company-owned Meta setup:** a business portfolio, Facebook Page, and Instagram Business account owned by the company | The prototype runs on personal accounts. Production can't depend on one person. | [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md) |
+| 1.1 | **Company-owned Meta setup:** a business portfolio, Facebook Page, and Instagram Business account owned by the company | Production accounts and tokens should belong to the organisation, not to an individual. | [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md) |
 | 1.2 | **Never-expiring system-user token** | The prototype's 60-day token has to be renewed by hand | [Module 1 SETUP.md § renewal](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal), `.env` |
 | 1.3 | **Separate Instagram accounts** for Module 1 (API) and Module 2 (browser) | Removes a single point of failure | [KNOWN_LIMITATIONS.md § 8](2-%20KNOWN_LIMITATIONS.md#8-prototype-setup) |
 | 1.6 | **Meta app review for "Instagram Public Content Access"** | Lets the API search hashtags, so posts by others no longer depend on the browser | [KNOWN_LIMITATIONS.md § 5](2-%20KNOWN_LIMITATIONS.md#5-posts-by-others) |
