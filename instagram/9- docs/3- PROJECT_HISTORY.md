@@ -9,7 +9,7 @@ Build a **reliable crawler prototype** that collects what competitor banks publi
 
 Starting point: an earlier **LinkedIn** scraper + AI-summary prototype (not in this repo).
 
-Status at handover: the [root README](../../README.md#status). What's left for production: [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md).
+Current status: the [root README](../../README.md#current-status). What's left for production: [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md).
 
 ---
 

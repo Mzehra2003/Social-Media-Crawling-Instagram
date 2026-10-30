@@ -1,10 +1,9 @@
-# Social Media Competitor Intelligence
+# Instagram Competitor Intelligence (prototype)
 
 A working prototype that tracks what competitor banks publish on Instagram, how people respond, and what it all says, and turns it into clean, structured data that a larger system (databases, enrichment, executive dashboards) can build on.
 
 - **Scope:** Instagram accounts of 5 UAE banks (ADIB, Emirates NBD, FAB, Mashreq and ADCB), built to scale to more banks, including global ones.
 - **Approach:** two collectors work together. Meta's official **Business Discovery API** collects the bulk of the data, and a **browser crawler** fills in what the API can't provide.
-- **Built by:** Maha Zehra, October 2026.
 
 ---
 
@@ -36,8 +35,7 @@ python "instagram/3- main.py"
 
 Almost everything runs **locally, on this computer**. The one exception is translation between Arabic and English (and describing video scenes), done by **Claude Haiku** through Anthropic's API. This is a first attempt, and a review sheet lets an Arabic speaker judge whether it's good enough.
 
-## Status
-*As of 2026-10-29*
+## Current Status
 
 | | |
 |---|---|
@@ -46,7 +44,6 @@ Almost everything runs **locally, on this computer**. The one exception is trans
 | Quality | ✅ Checked on every run against hand-checked examples (41/41); every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
 | Data | 404 posts, 34 stories, 708 media files (~1.6 GB), 309 comments, 331 posts by others. Kept locally, never in the repo. |
 | Running | By hand for now; a scheduler is designed but not switched on |
-| Accounts | Prototype accounts and a 60-day API token ([renewal](instagram/4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal)). Production needs company-owned accounts ([roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)). |
 
 ## Getting started
 
@@ -63,9 +60,9 @@ Read in this order:
 6. **[Known limitations](instagram/9-%20docs/2-%20KNOWN_LIMITATIONS.md)**: what each part can and can't do
 7. **[Production roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)**: what's needed to go to production
 
-## Security
+## Kept out of the repository
 
-Never commit these; git already ignores them ([`.gitignore`](.gitignore)):
+These are ignored by git ([`.gitignore`](.gitignore)):
 
 | File / folder | What it holds |
 |---|---|
