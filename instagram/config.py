@@ -48,6 +48,8 @@ EXTRACT_INTEL_SCRIPT = os.path.join(ANALYSIS_CODE_DIR, "3- extract_intel.py") # 
 
 BANK_REPORTS_SCRIPT = os.path.join(ANALYSIS_CODE_DIR, "4- bank_reports.py")   # reports
 
+EXPORT_SCRIPT = os.path.join(BASE_DIR, "7- export.py")                         # → 8- data/instagram_data.xlsx
+
 EXAMPLES_FILE = os.path.join(ANALYSIS_DIR, "4- check_examples.yaml")         # hand-checked examples
 
 DATA_DIR = os.path.join(BASE_DIR, "8- data")
@@ -59,6 +61,8 @@ RAW_DIR = os.path.join(DATA_DIR, "raw")
 LOG_DIR = os.path.join(DATA_DIR, "logs")
 
 DB_PATH = os.path.join(DATA_DIR, "intel.db")
+
+EXPORT_FILE = os.path.join(DATA_DIR, "instagram_data.xlsx")   # the one file to open: rewritten every run
 
 LOGIN_DIR = os.path.join(BROWSER_DIR, "4- login")              # never committed
 

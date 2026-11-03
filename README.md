@@ -1,5 +1,7 @@
 # Instagram Competitor Intelligence (prototype)
 
+> 📊 **All the collected data is in one file: `instagram/8- data/instagram_data.xlsx`**, on the computer that runs the crawler (data is never stored in the repository). It is rewritten at the end of every run. Start with the sheets **Text (English)** and **Text (Arabic)**: every caption, text in an image, video scene, speech and comment, each with its link, likes, views and a click-through to its image or video.
+
 A working prototype that tracks what competitor banks publish on Instagram, how people respond, and what it all says, and turns it into clean, structured data that a larger system (databases, enrichment, executive dashboards) can build on.
 
 - **Scope:** Instagram accounts of 5 UAE banks (ADIB, Emirates NBD, FAB, Mashreq and ADCB), built to scale to more banks, including global ones.

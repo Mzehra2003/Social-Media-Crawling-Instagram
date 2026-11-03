@@ -93,7 +93,7 @@ instagram/
 ├── 8- data/                            ← results, created on first run (NOT committed)
 │   ├── intel.db                        ← the database (tables below)
 │   ├── reports/<date>/                 ← overview.md + one report per bank
-│   ├── exports/                        ← Excel exports
+│   ├── instagram_data.xlsx             ← OPEN THIS: all the data in one Excel file, updated every run
 │   ├── reviews/                        ← translation review sheets (for an Arabic speaker)
 │   ├── media/<bank>/<shortcode>/       ← downloaded images and videos (+ scenes/: video screenshots)
 │   ├── raw/                            ← exactly what Instagram sent (browser)

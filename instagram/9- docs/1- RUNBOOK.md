@@ -86,7 +86,7 @@ python "instagram/6- analysis/3- code/2- text_tables.py" --review   # translatio
 python "instagram/6- analysis/3- code/3- extract_intel.py"  # rebuild intel + comment insights, e.g. after editing 2- label_rules.yaml
 python "instagram/6- analysis/3- code/4- bank_reports.py" --days 30   # reports for another period
 ```
-Creates `instagram/8- data/exports/instagram_export_<date>.xlsx`:
+Every run of `3- main.py` writes **`instagram/8- data/instagram_data.xlsx`**: always the same file, always the latest (running `7- export.py` by hand rewrites it too). If it's open in Excel at that moment, a dated copy is saved next to it instead. Sheets:
 | Sheet | Contents |
 |---|---|
 | **Summary** | Per bank: posts by type, stories, comments collected, bank replies, newest post, last collection and status |

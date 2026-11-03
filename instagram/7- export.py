@@ -13,7 +13,9 @@
 #   Text (English) /   — every piece of text from the latest run (captions, text in images,
 #   Text (Arabic)        video scenes, speech, comments, posts by others) in that language, with
 #                        its link, numbers and stored image / video / screenshot
-# Times are shown in UAE time. Links and media folders are clickable.
+# Saved as 8- data/instagram_data.xlsx (the same file every time, so it's always
+# the latest); 3- main.py writes it at the end of every run.
+# Times are shown in UAE time. Links, images, videos and media folders are clickable.
 #
 # Usage (from the repo folder):
 #   python "instagram/7- export.py"             # everything collected
@@ -35,8 +37,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
-
-EXPORT_DIR = os.path.join(config.DATA_DIR, "exports")
 
 HEADER_FILL = PatternFill("solid", fgColor="1F3864")
 
@@ -64,11 +64,11 @@ def joined(values):
 
 
 def media_folder_link(bank_id, shortcode):
-    """Relative path from 8- data/exports/ to the post's media folder."""
+    """The post's media folder, relative to the export file (which sits in 8- data/)."""
 
     folder = os.path.join(config.MEDIA_DIR, bank_id, shortcode)
 
-    return os.path.relpath(folder, EXPORT_DIR) if os.path.isdir(folder) else None
+    return os.path.relpath(folder, config.DATA_DIR) if os.path.isdir(folder) else None
 
 
 PIECES = {"caption": "Caption", "image_text": "Text in image", "video_scene": "Video scene",
@@ -109,7 +109,7 @@ def text_sheet(ws, db, table, column, names, since):
             (meta.get("comments"), None),
             (meta.get("views"), None),
             (meta.get("reposts"), None),
-            (file, os.path.relpath(os.path.join(config.DATA_DIR, file), EXPORT_DIR) if file else None),
+            (file, file),   # stored relative to 8- data/, where the export file sits
         ])
 
     write_sheet(
@@ -438,9 +438,10 @@ def export(days=None):
     # -----------------------------------------------------
     # TEXT IN ENGLISH / IN ARABIC (the latest run's snapshot of text_en / text_ar)
     # -----------------------------------------------------
-    text_sheet(wb.create_sheet("Text (English)"), db, "text_en", "text_eng", names, since)
+    # placed first, right after the Summary
+    text_sheet(wb.create_sheet("Text (English)", 0), db, "text_en", "text_eng", names, since)
 
-    text_sheet(wb.create_sheet("Text (Arabic)"), db, "text_ar", "text_ar", names, since)
+    text_sheet(wb.create_sheet("Text (Arabic)", 1), db, "text_ar", "text_ar", names, since)
 
     # -----------------------------------------------------
     # SUMMARY (first sheet)
@@ -491,16 +492,27 @@ def export(days=None):
     ws.append([f"Exported {datetime.now(config.UAE):%Y-%m-%d %H:%M} UAE"
                + (f" — items posted in the last {days} days" if days else " — all collected items")])
 
+    ws.append([])
+    for line in ("WHERE TO FIND WHAT",
+                 "Text (English) / Text (Arabic): every caption, text in an image, video scene, speech, comment and post "
+                 "by others — with its link, likes, comments, views, reposts and its image / video / screenshot (click to open)",
+                 "Posts, Stories: one row per post or story, with its intel (campaign type, products, offers…)",
+                 "Comments, Engagement history, Posts by others: the details behind the numbers"):
+        ws.append([line])
+
     store.close()
 
     # -----------------------------------------------------
-    # SAVE
+    # SAVE — always the same file, so it's always the latest
     # -----------------------------------------------------
-    os.makedirs(EXPORT_DIR, exist_ok=True)
+    path = config.EXPORT_FILE
 
-    path = os.path.join(EXPORT_DIR, f"instagram_export_{datetime.now():%Y_%m_%d_%H%M}.xlsx")
-
-    wb.save(path)
+    try:
+        wb.save(path)
+    except PermissionError:   # the file is open in Excel: save next to it instead of failing
+        path = path.replace(".xlsx", f"_{datetime.now():%Y_%m_%d_%H%M}.xlsx")
+        wb.save(path)
+        print("ℹ️  instagram_data.xlsx is open in Excel — saved a dated copy instead.")
 
     print(f"✅ Exported {len(posts)} posts and {len(stories)} stories -> {path}")
 

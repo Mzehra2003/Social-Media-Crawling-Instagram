@@ -24,6 +24,7 @@
 #   4- bank_reports.py  one report per bank + a cross-bank overview (8- data/reports/<date>/)
 #
 # DATA CHECK — confirms no duplicates and no loose rows (pipeline/integrity.py)
+# EXCEL — everything in one file, 8- data/instagram_data.xlsx (rewritten every run)
 #
 # If there's no API token in instagram/.env, the API is skipped and the
 # browser collects everything.
@@ -251,6 +252,9 @@ def main():
 
     # ---- data check: no duplicates, no loose rows ----
     data_check()
+
+    # ---- everything in one Excel file: 8- data/instagram_data.xlsx ----
+    start(config.EXPORT_SCRIPT, env).wait()
 
     sys.exit(NEEDS_HUMAN_EXIT_CODE if needs_human else 0)
 
