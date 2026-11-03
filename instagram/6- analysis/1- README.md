@@ -169,7 +169,7 @@ It writes, for the last 7 days (`REPORT_DAYS`):
 - **`8- data/reports/<date>/overview.md`**: the banks side by side (posts, stories, offers, top campaign type, top product, average likes, comments collected, customer questions answered, posts by others) and every offer from every bank
 - **`8- data/reports/<date>/<bank>.md`**: activity and campaign mix; products, segments and partners; **every offer** with date, link and end date; the **best-performing posts**; **what customers say** (the products they bring up, their questions word for word, bank replies, questions answered); **what others post about the bank** (posts by other users in the last 30 days: topics, products, segments, offers they mention, the most engaged posts); **SWOT signals**
 
-Facts only: every number traces back to posts in the database. The SWOT section lists **signals for an analyst to judge**, e.g. "highest engagement comes from product-launch posts" or "2 of 4 customer questions answered". It doesn't state conclusions. No AI is used.
+Facts only: every number traces back to posts in the database. The SWOT section lists **signals for an analyst to judge**, e.g. "highest engagement comes from product-launch posts" or "2 of 4 customer questions answered". It doesn't state conclusions.
 
 ## Other files
 | File | Purpose |

@@ -81,7 +81,7 @@ A database created before these rules is upgraded automatically the first time i
 ## Production notes
 
 - **PostgreSQL:** the keys and `ON CONFLICT` statements carry over unchanged. The post transaction becomes `SELECT … FOR UPDATE` inside a transaction.
-- **Many workers:** safe by design, because uniqueness is enforced by the database and every write is atomic.
+- **Many workers:** safe as they are, because uniqueness is enforced by the database and every write is atomic.
 - **Growth of the snapshot tables:** `text_en` / `text_ar` grow by one snapshot per run (about 1,800 rows per run for 5 banks today). See [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md) for the retention option.
 
 ## Where it lives
