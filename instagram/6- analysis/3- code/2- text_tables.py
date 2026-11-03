@@ -480,7 +480,7 @@ class TextTables:
 
     def with_haiku(self, work, items):
         """Yield (item, work(item)) for every item, a batch at a time. After each batch the results
-        and the LLM call log are saved, so a run that stops keeps everything it has paid for."""
+        and the LLM call log are saved, so a run that stops keeps everything already done."""
 
         for start in range(0, len(items), config.LLM_BATCH):
 
