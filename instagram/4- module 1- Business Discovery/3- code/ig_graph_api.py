@@ -49,7 +49,7 @@ TOKEN_ERROR_CODES = {190, 102}                 # token invalid / expired
 
 RATE_LIMIT_CODES = {4, 17, 32, 613}            # too many calls
 
-NEEDS_HUMAN_EXIT_CODE = 2
+NEEDS_HUMAN_EXIT_CODE = config.NEEDS_HUMAN_EXIT_CODE
 
 SHORTCODE = re.compile(r"instagram\.com/(?:p|reel|reels|tv)/([^/?#]+)")
 

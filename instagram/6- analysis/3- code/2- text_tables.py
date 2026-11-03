@@ -33,7 +33,7 @@ import random
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import yaml
 
@@ -43,13 +43,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 import config  # noqa: E402
 from pipeline.logs import setup_logging  # noqa: E402
 from pipeline.store import TEXT_TABLES, Store  # noqa: E402
+from pipeline.textnorm import ARABIC_LETTER, normalise  # noqa: E402
 
 
 log = logging.getLogger("text_tables")
-
-POST_LINK = "https://www.instagram.com/p/{}/"
-
-RUN_GAP = timedelta(minutes=30)   # collection tasks closer together than this belong to one run
 
 REVIEW_SIZE = 15                  # translated pieces in a review sheet
 
@@ -59,19 +56,26 @@ REVIEW_SEED = 2026                # same database → same sample (reproducible)
 # =========================================================
 # LANGUAGE
 # =========================================================
-ARABIC_LETTER = re.compile(r"[ء-يٱ-ۓﭐ-﷿ﹰ-ﻼ]")
+ARABIC = re.compile(ARABIC_LETTER)
 
-LATIN_LETTER = re.compile(r"[A-Za-z]")
+LATIN = re.compile("[a-z]")   # after normalise(), which also lower-cases
 
 NOT_WORDS = re.compile(r"https?://\S+|www\.\S+|[@#][\w.]+")   # links, @handles, #hashtags
+
+
+def letter_counts(text):
+    """(Arabic letters, Latin letters) in the words of a text — links, @handles and #hashtags left out.
+    Normalised first, so fancy letters (𝐀𝐃𝐈𝐁) and Arabic presentation forms count as letters too."""
+
+    words = NOT_WORDS.sub(" ", normalise(text))
+
+    return len(ARABIC.findall(words)), len(LATIN.findall(words))
 
 
 def language(text):
     """en / ar / mixed — or none when there are no words (only emojis, numbers, @handles, #hashtags)."""
 
-    words = NOT_WORDS.sub(" ", text)
-
-    ar, en = len(ARABIC_LETTER.findall(words)), len(LATIN_LETTER.findall(words))
+    ar, en = letter_counts(text)
 
     if not ar and not en:
         return "none"
@@ -99,21 +103,19 @@ def bank_versions(text):
 
     for line in text.splitlines():
 
-        kind = language(line)
+        ar, en = letter_counts(line)
 
-        if kind == "mixed":
-            words = NOT_WORDS.sub(" ", line)
-            kind = "ar" if len(ARABIC_LETTER.findall(words)) >= len(LATIN_LETTER.findall(words)) else "en"
-
-        if kind in ("en", "none"):
+        if not ar and not en:      # no words (emojis, hashtags, links): goes with both
+            english.append(line)
+            arabic.append(line)
+        elif ar >= en:
+            arabic.append(line)
+        else:
             english.append(line)
 
-        if kind in ("ar", "none"):
-            arabic.append(line)
+    en_letters = letter_counts("\n".join(english))[1]
 
-    en_letters = len(LATIN_LETTER.findall(NOT_WORDS.sub(" ", "\n".join(english))))
-
-    ar_letters = len(ARABIC_LETTER.findall(NOT_WORDS.sub(" ", "\n".join(arabic))))
+    ar_letters = letter_counts("\n".join(arabic))[0]
 
     # two versions of the same message have similar lengths (Arabic is a bit shorter)
     if not en_letters or not ar_letters or not 0.4 <= ar_letters / en_letters <= 2.5:
@@ -130,7 +132,7 @@ def post_metadata(post):
 
     meta = {
         "kind": post["kind"],
-        "link": None if post["kind"] == "story" else POST_LINK.format(post["shortcode"]),
+        "link": None if post["kind"] == "story" else config.POST_URL.format(post["shortcode"]),
         "likes": post["likes"],
         "comments": post["comments"],
         "views": post["views"],
@@ -200,7 +202,7 @@ def pieces(db, since):
                "text": c["text"], "posted_at_utc": c["created_at_utc"],
                "collected_at_utc": c["collected_at_utc"],
                "metadata": {"likes": c["likes"], "replies": c["replies"], "reply_to": c["parent_id"],
-                            "post_link": POST_LINK.format(c["shortcode"])}}
+                            "post_link": config.POST_URL.format(c["shortcode"])}}
 
     # ---- posts by other users about a bank ----
     for m in db.execute("SELECT * FROM mentions WHERE last_seen_utc >= ?", (since,)):
@@ -211,28 +213,8 @@ def pieces(db, since):
         yield {"post_id": m["shortcode"], "bank_id": m["bank_id"], "source": "mention_caption",
                "item_ref": "", "author": m["author"], "is_bank": 0, "text": m["caption"],
                "posted_at_utc": m["posted_at_utc"], "collected_at_utc": m["last_seen_utc"],
-               "metadata": {"kind": m["kind"], "link": POST_LINK.format(m["shortcode"]),
+               "metadata": {"kind": m["kind"], "link": config.POST_URL.format(m["shortcode"]),
                             "likes": m["likes"], "comments": m["comments"], "found_via": m["found_via"]}}
-
-
-def latest_run_start(db):
-    """When the latest collection run that collected something started (its first task)."""
-
-    times = [r[0] for r in db.execute("SELECT started_at_utc FROM runs WHERE ok = 1 ORDER BY started_at_utc DESC")]
-
-    if not times:
-        return None
-
-    start = times[0]
-
-    for earlier in times[1:]:
-
-        if datetime.fromisoformat(start) - datetime.fromisoformat(earlier) > RUN_GAP:
-            break
-
-        start = earlier
-
-    return start
 
 
 # =========================================================
@@ -258,9 +240,8 @@ SHORT_TEXT = 25                 # letters: up to this, a text may stay unchanged
 
 
 def letters(text):
-    """Letters (Arabic + Latin) in the words of a text — links, @handles and #hashtags left out."""
-    words = NOT_WORDS.sub(" ", text)
-    return len(ARABIC_LETTER.findall(words)) + len(LATIN_LETTER.findall(words))
+    """All letters (Arabic + Latin) in the words of a text."""
+    return sum(letter_counts(text))
 
 
 def translation_problem(original, english, arabic):
@@ -621,16 +602,14 @@ class TextTables:
             try:
                 described = self.describe_scenes(since)
             except KeyRejected as e:
-                log.error("Haiku key rejected (%s) — check ANTHROPIC_API_KEY in instagram/.env", e)
-                self.haiku = None
+                self.stop_haiku(e)
 
         saved = self.save_snapshot(since)
 
         try:
             reused, translated, waiting = self.translate()
         except KeyRejected as e:
-            log.error("Haiku key rejected (%s) — check ANTHROPIC_API_KEY in instagram/.env", e)
-            self.haiku = None
+            self.stop_haiku(e)
             reused, translated, waiting = self.translate()   # earlier translations are still reused
 
         log.info("Text tables: %d piece(s) saved in text_en + text_ar for run %s; %d scene(s) described; "
@@ -641,6 +620,13 @@ class TextTables:
         self.log_coverage(since)
 
         return 0
+
+    def stop_haiku(self, error):
+        """The key was refused: no more Haiku requests this run (what's missing waits for the next)."""
+
+        log.error("Haiku key rejected (%s) — check ANTHROPIC_API_KEY in instagram/.env", error)
+
+        self.haiku = None
 
     def log_coverage(self, run_id):
         """Where every row's text comes from, per table, for this run."""
@@ -774,7 +760,7 @@ def main():
         store.close()
         sys.exit(0)
 
-    since = args.since or latest_run_start(store.db)
+    since = args.since or store.latest_run_start()
 
     if since is None:
         log.info("Nothing collected yet.")

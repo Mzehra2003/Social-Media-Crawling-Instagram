@@ -946,7 +946,7 @@ class BrowserCollector:
 
             log.info("Post %s (@%s)", shortcode, bank["instagram"]["handle"])
 
-            captured, page = await self._visit(f"https://www.instagram.com/p/{shortcode}/")
+            captured, page = await self._visit(config.POST_URL.format(shortcode))
 
             await page.close()
 
@@ -1001,7 +1001,7 @@ class BrowserCollector:
 
             log.info("Comments %s (@%s)", shortcode, handle)
 
-            captured, page = await self._visit(f"https://www.instagram.com/p/{shortcode}/")
+            captured, page = await self._visit(config.POST_URL.format(shortcode))
 
             try:
 
@@ -1127,7 +1127,7 @@ class BrowserCollector:
 
                 log.error("❌ No saved login. Run save_session.py once first.")
 
-                return 2
+                return config.NEEDS_HUMAN_EXIT_CODE
 
             exit_code = 0
 
@@ -1141,7 +1141,7 @@ class BrowserCollector:
 
                 log.critical("🛑 STOPPED — %s", e)   # never push past a login check
 
-                exit_code = 2
+                exit_code = config.NEEDS_HUMAN_EXIT_CODE
 
             except VisitBudgetSpent:
 

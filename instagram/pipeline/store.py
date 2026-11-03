@@ -240,7 +240,7 @@ ENGAGEMENT_FIELDS = ("likes", "comments", "views", "reposts")
 
 MEDIA_FIELDS = ("type", "url", "thumbnail_url", "local_path")
 
-RUN_GAP = timedelta(minutes=30)   # older engagement readings this close together came from one run
+RUN_GAP = timedelta(minutes=30)   # collection tasks (or old engagement readings) this close together = one run
 
 
 def utcnow():
@@ -645,6 +645,41 @@ class Store:
     # =====================================================
     # LOOKUPS
     # =====================================================
+    def words_in_media(self):
+        """{shortcode: the text read inside its images and videos, plus what is said in its videos}."""
+
+        return {
+            r["shortcode"]: r["words"]
+            for r in self.db.execute(
+                """SELECT shortcode,
+                          GROUP_CONCAT(NULLIF(TRIM(COALESCE(text, '') || char(10) || COALESCE(speech, '')), ''),
+                                       char(10)) AS words
+                   FROM media_text GROUP BY shortcode"""
+            )
+            if r["words"]
+        }
+
+    def latest_run_start(self):
+        """When the latest collection run that collected something started (its first task).
+        Tasks less than RUN_GAP apart belong to the same run."""
+
+        times = [r[0] for r in self.db.execute(
+            "SELECT started_at_utc FROM runs WHERE ok = 1 ORDER BY started_at_utc DESC")]
+
+        if not times:
+            return None
+
+        start = times[0]
+
+        for earlier in times[1:]:
+
+            if datetime.fromisoformat(start) - datetime.fromisoformat(earlier) > RUN_GAP:
+                break
+
+            start = earlier
+
+        return start
+
     def known_shortcodes(self, bank_id, limit=100):
         """Recent shortcodes for a bank — lets collectors stop early (incremental)."""
 

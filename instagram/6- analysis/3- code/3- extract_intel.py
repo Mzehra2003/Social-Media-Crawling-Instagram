@@ -533,16 +533,7 @@ def run(store, keywords=None):
 
     names = {b["id"]: (b["name"], b["instagram"]["handle"]) for b in config.BANKS}
 
-    # text read inside each post's images and videos, plus what is said in its videos
-    media_text = {
-        r["shortcode"]: r["words"]
-        for r in store.db.execute(
-            """SELECT shortcode, GROUP_CONCAT(NULLIF(TRIM(COALESCE(text, '') || char(10) || COALESCE(speech, '')), ''),
-                                              char(10)) AS words
-               FROM media_text GROUP BY shortcode"""
-        )
-        if r["words"]
-    }
+    media_text = store.words_in_media()   # text inside each post's images/videos + what is said in its videos
 
     posts = [dict(r) for r in store.db.execute("SELECT * FROM posts")]
 

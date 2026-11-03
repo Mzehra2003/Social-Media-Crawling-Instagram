@@ -8,6 +8,7 @@
 # =========================================================
 import os
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import yaml
 from dotenv import load_dotenv
@@ -77,6 +78,16 @@ for folder in (DATA_DIR, MEDIA_DIR, RAW_DIR, LOG_DIR, LOGIN_DIR):
 # a script started on its own gets its own.
 # =========================================================
 RUN_ID = os.getenv("IG_RUN_ID") or datetime.now(timezone.utc).isoformat()
+
+
+# =========================================================
+# SHARED BY SEVERAL SCRIPTS
+# =========================================================
+UAE = ZoneInfo("Asia/Dubai")       # the run summary, reports and Excel export show UAE time
+
+POST_URL = "https://www.instagram.com/p/{}/"   # a post's link, from its shortcode
+
+NEEDS_HUMAN_EXIT_CODE = 2          # a collector exits with this when a person must act (token, login)
 
 
 # =========================================================

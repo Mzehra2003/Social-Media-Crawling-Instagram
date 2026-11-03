@@ -20,7 +20,6 @@ import os
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 # make the shared instagram/ folder importable (3- code/ → 6- analysis/ → instagram/)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -32,13 +31,6 @@ from pipeline.store import Store  # noqa: E402
 
 log = logging.getLogger("bank_reports")
 
-UAE = ZoneInfo("Asia/Dubai")
-
-
-def post_url(shortcode):
-    return f"https://www.instagram.com/p/{shortcode}/"
-
-
 def as_list(value):
     return json.loads(value) if value else []
 
@@ -49,7 +41,7 @@ def snippet(text, length):
 
 
 def uae_date(iso):
-    return datetime.fromisoformat(iso).astimezone(UAE).strftime("%d %b") if iso else "?"
+    return datetime.fromisoformat(iso).astimezone(config.UAE).strftime("%d %b") if iso else "?"
 
 
 # =========================================================
@@ -87,7 +79,7 @@ def gather(db, bank, since):
         for o in as_list(r["offers"]):
             offers.append({"text": o, "kind": r["kind"], "date": uae_date(r["posted_at_utc"]),
                            "valid_until": ", ".join(as_list(r["valid_until"])),
-                           "url": None if r["kind"] == "story" else post_url(r["shortcode"])})
+                           "url": None if r["kind"] == "story" else config.POST_URL.format(r["shortcode"])})
 
     with_comments = [p for p in posts if p["comments_analysed"]]
 
@@ -220,7 +212,7 @@ def bank_markdown(f, days, overview):
 
     lines = [
         f"# {b['name']} — Instagram, last {days} days",
-        f"*Generated {datetime.now(UAE):%Y-%m-%d %H:%M} UAE · facts from collected data (keyword rules, no AI)*",
+        f"*Generated {datetime.now(config.UAE):%Y-%m-%d %H:%M} UAE · facts from collected data (keyword rules, no AI)*",
         "",
         "## Activity",
         f"- **{len(f['posts'])} posts** ({bullet_counts(f['kinds'])}) and **{len(f['stories'])} stories**",
@@ -247,7 +239,7 @@ def bank_markdown(f, days, overview):
 
     for p in f["top_posts"]:
         views = f" · {p['views']} views" if p["views"] else ""
-        lines.append(f"- [{snippet(p['key_message'] or p['caption'], 90)}]({post_url(p['shortcode'])}) — "
+        lines.append(f"- [{snippet(p['key_message'] or p['caption'], 90)}]({config.POST_URL.format(p['shortcode'])}) — "
                      f"{p['likes'] or 0} likes · {p['comments'] or 0} comments{views} · {p['campaign_type'] or 'other'}")
 
     if not f["top_posts"]:
@@ -279,10 +271,10 @@ def bank_markdown(f, days, overview):
         ]
         if m["offers"]:
             lines.append("- **Offers they mention:** " + " · ".join(
-                f"“{snippet(o, 110)}” ([post]({post_url(r['shortcode'])}))" for r, o in m["offers"]))
+                f"“{snippet(o, 110)}” ([post]({config.POST_URL.format(r['shortcode'])}))" for r, o in m["offers"]))
         lines.append("- **Most engaged:**")
         for r in m["top"]:
-            lines.append(f"  - [{snippet(r['key_message'] or r['caption'], 110)}]({post_url(r['shortcode'])}) — "
+            lines.append(f"  - [{snippet(r['key_message'] or r['caption'], 110)}]({config.POST_URL.format(r['shortcode'])}) — "
                          f"{r['likes'] or 0} likes · {r['comments'] or 0} comments · *{uae_date(r['posted_at_utc'])}*")
     else:
         lines.append("- No posts by others found for this period yet (searched every 12 hours).")
@@ -299,7 +291,7 @@ def overview_markdown(facts, days):
 
     lines = [
         f"# Competitor overview — Instagram, last {days} days",
-        f"*Generated {datetime.now(UAE):%Y-%m-%d %H:%M} UAE · facts from collected data (keyword rules, no AI)*",
+        f"*Generated {datetime.now(config.UAE):%Y-%m-%d %H:%M} UAE · facts from collected data (keyword rules, no AI)*",
         "",
         "| Bank | Posts | Stories | Offers | Top campaign type | Top product | Avg likes | Comments | Questions answered | Posts by others* |",
         "|---|---|---|---|---|---|---|---|---|---|",

@@ -22,7 +22,6 @@ import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -33,8 +32,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
-
-UAE = ZoneInfo("Asia/Dubai")
 
 EXPORT_DIR = os.path.join(config.DATA_DIR, "exports")
 
@@ -56,7 +53,7 @@ def uae_time(iso):
     if not iso:
         return None
 
-    return datetime.fromisoformat(iso).astimezone(UAE).replace(tzinfo=None)
+    return datetime.fromisoformat(iso).astimezone(config.UAE).replace(tzinfo=None)
 
 
 def joined(values):
@@ -146,16 +143,7 @@ def export(days=None):
         (since,),
     ).fetchall()
 
-    try:
-        media_text = {
-            r["shortcode"]: r["text"]
-            for r in db.execute(
-                """SELECT shortcode, GROUP_CONCAT(text, char(10)) AS text FROM media_text
-                   WHERE text != '' GROUP BY shortcode"""
-            )
-        }
-    except Exception:
-        media_text = {}
+    media_text = store.words_in_media()   # text inside images/videos + what is said in videos
 
     def table(sql):
         """Rows of an analysis table by shortcode (empty if the analysis hasn't run yet)."""
@@ -193,7 +181,7 @@ def export(days=None):
 
         extras = json.loads(p["extras"]) if p["extras"] else {}
 
-        url = f"https://www.instagram.com/p/{p['shortcode']}/"
+        url = config.POST_URL.format(p['shortcode'])
 
         folder = media_folder_link(p["bank_id"], p["shortcode"])
 
@@ -228,7 +216,7 @@ def export(days=None):
 
     write_sheet(
         ws,
-        ["Bank", "Posted (UAE)", "Type", "Caption", "Text in images/video",
+        ["Bank", "Posted (UAE)", "Type", "Caption", "Text in images/video + speech",
          "Campaign type", "Products", "Offer", "Call to action", "Customer segment", "Valid until",
          "Likes", "Comments", "Views", "Reposts",
          "Comments collected", "Bank replies",
@@ -256,7 +244,7 @@ def export(days=None):
 
         folder = media_folder_link(s["bank_id"], s["shortcode"])
 
-        shared_url = f"https://www.instagram.com/p/{shared[0]}/" if shared else None
+        shared_url = config.POST_URL.format(shared[0]) if shared else None
 
         rows.append([
             (names.get(s["bank_id"], s["bank_id"]), None),
@@ -277,7 +265,7 @@ def export(days=None):
 
     write_sheet(
         ws,
-        ["Bank", "Posted (UAE)", "Expires (UAE)", "Type", "Text in image/video",
+        ["Bank", "Posted (UAE)", "Expires (UAE)", "Type", "Text in image/video + speech",
          "Campaign type", "Offer", "Valid until", "Links", "Mentions",
          "Hashtags", "Shares post", "Media", "First collected (UAE)"],
         rows,
@@ -297,7 +285,7 @@ def export(days=None):
            WHERE p.posted_at_utc >= ? ORDER BY p.posted_at_utc DESC, c.created_at_utc""",
         (since,),
     ):
-        url = f"https://www.instagram.com/p/{c['shortcode']}/"
+        url = config.POST_URL.format(c['shortcode'])
         rows.append([
             (names.get(c["bank_id"], c["bank_id"]), None),
             (url, url),
@@ -330,7 +318,7 @@ def export(days=None):
            WHERE p.posted_at_utc >= ? ORDER BY p.posted_at_utc DESC, e.collected_at_utc""",
         (since,),
     ):
-        url = f"https://www.instagram.com/p/{e['shortcode']}/"
+        url = config.POST_URL.format(e['shortcode'])
         rows.append([
             (names.get(e["bank_id"], e["bank_id"]), None),
             (url, url),
@@ -365,7 +353,7 @@ def export(days=None):
            ORDER BY m.posted_at_utc DESC""",
         (since,),
     ):
-        url = f"https://www.instagram.com/p/{m['shortcode']}/"
+        url = config.POST_URL.format(m['shortcode'])
         rows.append([
             (names.get(m["bank_id"], m["bank_id"]), None),
             ("@" + (m["author"] or ""), None),
@@ -435,7 +423,7 @@ def export(days=None):
     )
 
     ws.append([])
-    ws.append([f"Exported {datetime.now(UAE):%Y-%m-%d %H:%M} UAE"
+    ws.append([f"Exported {datetime.now(config.UAE):%Y-%m-%d %H:%M} UAE"
                + (f" — items posted in the last {days} days" if days else " — all collected items")])
 
     store.close()

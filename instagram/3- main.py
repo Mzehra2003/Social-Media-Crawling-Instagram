@@ -36,39 +36,28 @@
 import argparse
 import importlib.util
 import os
-import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config  # noqa: E402
+from config import NEEDS_HUMAN_EXIT_CODE  # noqa: E402
 from pipeline import integrity  # noqa: E402
 from pipeline.store import Store  # noqa: E402
-
-
-MODULE_1 = config.MODULE_1_SCRIPT
-
-MODULE_2 = config.MODULE_2_SCRIPT
-
-READ_MEDIA = config.READ_MEDIA_SCRIPT
-
-TEXT_TABLES = config.TEXT_TABLES_SCRIPT
-
-EXTRACT_INTEL = config.EXTRACT_INTEL_SCRIPT
-
-BANK_REPORTS = config.BANK_REPORTS_SCRIPT
-
-NEEDS_HUMAN_EXIT_CODE = 2
-
-UAE = ZoneInfo("Asia/Dubai")
 
 
 def start(script, env, *args):
     """Start a collector in the background (its log lines are tagged [API] / [Browser])."""
     return subprocess.Popen([sys.executable, script, *args], cwd=os.path.dirname(script), env=env)
+
+
+def write_to_summary_log(text):
+    """Add text to today's run summary log (8- data/logs/summary_<date>.log)."""
+
+    with open(os.path.join(config.LOG_DIR, f"summary_{datetime.now():%Y_%m_%d}.log"), "a", encoding="utf-8") as f:
+        f.write(text + "\n")
 
 
 # =========================================================
@@ -77,11 +66,9 @@ def start(script, env, *args):
 def run_summary(started_at, needs_human):
     """One line per bank: what was collected in this run, and what needs attention."""
 
-    db = sqlite3.connect(config.DB_PATH, timeout=60)
-
-    db.row_factory = sqlite3.Row
-
     store = Store()
+
+    db = store.db
 
     lines = []
 
@@ -90,7 +77,7 @@ def run_summary(started_at, needs_human):
     header = (f"{'Bank':<27}{'API':<12}{'Browser':<12}{'Stories':<10}{'Comments':<11}{'Mentions':<10}"
               f"{'New posts':<11}{'New stories':<13}Result")
 
-    lines += ["", "=" * len(header), f"RUN SUMMARY — {datetime.now(UAE):%Y-%m-%d %H:%M} UAE",
+    lines += ["", "=" * len(header), f"RUN SUMMARY — {datetime.now(config.UAE):%Y-%m-%d %H:%M} UAE",
               "=" * len(header), header, "-" * len(header)]
 
     for bank in config.BANKS:
@@ -168,14 +155,11 @@ def run_summary(started_at, needs_human):
 
     store.close()
 
-    db.close()
-
     text = "\n".join(lines)
 
     print(text, flush=True)
 
-    with open(os.path.join(config.LOG_DIR, f"summary_{datetime.now():%Y_%m_%d}.log"), "a", encoding="utf-8") as f:
-        f.write(text + "\n")
+    write_to_summary_log(text)
 
 
 # =========================================================
@@ -213,11 +197,11 @@ def main():
     api = None
 
     if config.IG_ACCESS_TOKEN and config.IG_BUSINESS_ID:
-        api = start(MODULE_1, env)
+        api = start(config.MODULE_1_SCRIPT, env)
     else:
         print("ℹ️  No API token in instagram/.env — Module 1 skipped, the browser collects everything.")
 
-    browser = start(MODULE_2, env)
+    browser = start(config.MODULE_2_SCRIPT, env)
 
     if api is not None and api.wait() == NEEDS_HUMAN_EXIT_CODE:
         needs_human = True
@@ -240,7 +224,7 @@ def main():
         print(f"\n========== After the API: {leftover_videos} withheld video(s), "
               f"API failed for: {failed_banks or 'none'} ==========", flush=True)
 
-        if start(MODULE_2, env, "--after-api").wait() == NEEDS_HUMAN_EXIT_CODE:
+        if start(config.MODULE_2_SCRIPT, env, "--after-api").wait() == NEEDS_HUMAN_EXIT_CODE:
             needs_human = True
 
     # ---- 3. summary ----
@@ -249,21 +233,21 @@ def main():
     # ---- analysis 1: text in new images; new videos → scenes + speech ----
     if importlib.util.find_spec("easyocr"):
         print("\n========== Analysis 1/4: images, video scenes + speech ==========", flush=True)
-        start(READ_MEDIA, env).wait()
+        start(config.READ_MEDIA_SCRIPT, env).wait()
     else:
         print("\nℹ️  EasyOCR not installed — skipping images and videos (see instagram/6- analysis/2- SETUP.md).")
 
     # ---- analysis 2: this run's text in English + Arabic (Haiku translates) ----
     print("\n========== Analysis 2/4: English + Arabic text tables ==========", flush=True)
-    start(TEXT_TABLES, env, "--since", started_at).wait()
+    start(config.TEXT_TABLES_SCRIPT, env, "--since", started_at).wait()
 
     # ---- analysis 3: intel per post/story + comment insights (rules, seconds) ----
     print("\n========== Analysis 3/4: intel and comment insights ==========", flush=True)
-    start(EXTRACT_INTEL, env).wait()
+    start(config.EXTRACT_INTEL_SCRIPT, env).wait()
 
     # ---- analysis 4: per-bank reports + overview (seconds) ----
     print("\n========== Analysis 4/4: reports ==========", flush=True)
-    start(BANK_REPORTS, env).wait()
+    start(config.BANK_REPORTS_SCRIPT, env).wait()
 
     # ---- data check: no duplicates, no loose rows ----
     data_check()
@@ -285,8 +269,7 @@ def data_check():
 
     print("\n" + text, flush=True)
 
-    with open(os.path.join(config.LOG_DIR, f"summary_{datetime.now():%Y_%m_%d}.log"), "a", encoding="utf-8") as f:
-        f.write(text + "\n")
+    write_to_summary_log(text)
 
 
 if __name__ == "__main__":
