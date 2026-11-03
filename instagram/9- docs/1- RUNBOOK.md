@@ -10,7 +10,7 @@ From the repo root:
 ```
 python "instagram/3- main.py"
 ```
-**Run it at least once a day.** Stories disappear 24 hours after posting, so runs more than 24 hours apart can miss stories. Twice a day is safest. (For automatic runs, see the scheduler design in [PRODUCTION_ROADMAP.md § Design A](4-%20PRODUCTION_ROADMAP.md#design-a--automatic-scheduled-crawling).)
+**Run it at least once a day.** Stories disappear 24 hours after posting, so runs more than 24 hours apart can miss stories. Twice a day is safest. (To run it on a schedule, see [PRODUCTION_ROADMAP.md § 2](4-%20PRODUCTION_ROADMAP.md#2-set-up-on-the-production-machine-it).)
 
 ### What happens
 ```mermaid
@@ -108,6 +108,10 @@ Every run of `3- main.py` writes **`instagram/8- data/instagram_data.xlsx`**: al
 | `instagram/8- data/raw/browser/<bank>/<date>/` | Exactly what Instagram sent to the browser (for debugging and re-parsing) |
 | `instagram/8- data/logs/api_<date>.log`, `browser_<date>.log` | Run logs |
 | `instagram/8- data/logs/*.png` | Screenshots taken when a collection found nothing |
+| `instagram/8- data/instagram_data.xlsx` | All the data in one Excel file, rewritten at the end of every run |
+| `instagram/8- data/backups/` | A copy of the database after every run; the newest 14 are kept (`BACKUPS_KEPT`). To restore, copy one back as `intel.db`. |
+
+Logs and screenshots older than 90 days are deleted automatically (`LOGS_KEPT_DAYS`); the data itself never is.
 
 ---
 
@@ -134,8 +138,12 @@ Every run of `3- main.py` writes **`instagram/8- data/instagram_data.xlsx`**: al
 | `🛑 Token problem` | API token expired or revoked | Renew it: [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal) |
 | `🛑 STOPPED — Meta refused access (API error …)` | Meta's API turned down the app or token on the first check of the run. The browser collects every bank meanwhile. | Open the app in Meta for Developers and check its status and alerts; renew the token if needed ([Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal)) |
 | `🛑 STOPPED — Instagram needs a human` / `No saved login` | Browser logged out or Instagram wants verification | Run `save_session.py` and log in: [Module 2 SETUP.md](../5-%20module%202-%20Browser/2-%20SETUP.md#step-3--log-in-once) |
+| `Another run is still in progress — this one stops.` | A scheduled run started while the previous one was still going (e.g. after a long gap) | — the next scheduled run carries on. A lock left by a run that died is taken over after 12 hours. |
+| `Alert could not be sent` / `Database backup failed` | The alert webhook or the disk didn't respond | Check `ALERT_WEBHOOK_URL` in `instagram/.env`, or the free disk space; the run itself is unaffected |
 
-**Exit codes** (for automation later): `0` = OK, `2` = a person needs to act (API access, token or Instagram login).
+**Alerts:** with `ALERT_WEBHOOK_URL` set in `instagram/.env` (a Teams or Slack incoming webhook), everything listed under **Needs attention**, and any data-check problem, is also sent to the team at the end of the run.
+
+**Exit codes** (for schedulers): `0` = OK, `2` = a person needs to act (API access, token or Instagram login).
 
 ---
 

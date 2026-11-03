@@ -1,14 +1,18 @@
-playwright
-requests
-pyyaml
-python-dotenv
-openpyxl
+# Exact versions, tested together on Python 3.12.
+# To upgrade: change a version, run the tests in "10- initial tests/", then commit.
+
+# collection
+playwright==1.63.0
+requests==2.32.4
+pyyaml==6.0.3
+python-dotenv==1.2.4
+openpyxl==3.1.5
 
 # analysis (reading text in images / video scenes, speech in videos)
-easyocr
-opencv-python
-faster-whisper
-av<19              # faster-whisper 1.2 can't open audio with av 19
+easyocr==1.7.2
+opencv-python==5.0.0.93
+faster-whisper==1.2.1
+av==18.1.0         # faster-whisper 1.2 can't open audio with av 19
 
 # analysis (English + Arabic text tables: Claude Haiku translation)
-anthropic
+anthropic==1.11.0

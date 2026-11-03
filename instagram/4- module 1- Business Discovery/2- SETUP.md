@@ -14,7 +14,7 @@ These are the exact steps that worked on 2026-10-26 (Graph API **v26.0**). Meta 
 | An **Instagram account switched to Business** | Instagram app → Settings → Account type and tools → Switch to professional account → **Business** |
 | A **Facebook Page** | Can be empty. Instagram connects to a Page, not to a personal profile. |
 
-> **Production:** company-owned accounts, and a separate Instagram account per module. See [PRODUCTION_ROADMAP.md § 1](../9-%20docs/4-%20PRODUCTION_ROADMAP.md#1-accounts-and-access-do-first).
+> **Production:** company-owned accounts, and a separate Instagram account for the browser. See [PRODUCTION_ROADMAP.md § 1](../9-%20docs/4-%20PRODUCTION_ROADMAP.md#1-decisions-and-accounts-the-company).
 
 ---
 

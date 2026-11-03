@@ -25,6 +25,9 @@
 #
 # DATA CHECK — confirms no duplicates and no loose rows (pipeline/integrity.py)
 # EXCEL — everything in one file, 8- data/instagram_data.xlsx (rewritten every run)
+# AFTER THE RUN (pipeline/unattended.py) — a database backup, old logs removed, and a
+#   message to the team if anything needs attention. One run at a time (a run lock),
+#   so it's safe to start on a schedule.
 #
 # If there's no API token in instagram/.env, the API is skipped and the
 # browser collects everything.
@@ -45,7 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config  # noqa: E402
 from config import NEEDS_HUMAN_EXIT_CODE  # noqa: E402
-from pipeline import integrity  # noqa: E402
+from pipeline import integrity, unattended  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
 
@@ -174,6 +177,8 @@ def run_summary(started_at, problems):
 
     write_to_summary_log(text)
 
+    return attention
+
 
 # =========================================================
 # RUN
@@ -197,6 +202,23 @@ def main():
     if args.simulate_api_failure:
         env["IG_SIMULATE_API_FAILURE"] = args.simulate_api_failure
         print(f"🧪 TEST: simulating an API failure for '{args.simulate_api_failure}'")
+
+    with unattended.run_lock():   # only one run at a time
+
+        needs_human, attention = run(env)
+
+        # ---- after the run: a database backup, old logs removed, the team told what needs attention ----
+        unattended.backup_database()
+
+        unattended.delete_old_files()
+
+        unattended.alert(attention)
+
+    sys.exit(NEEDS_HUMAN_EXIT_CODE if needs_human else 0)
+
+
+def run(env):
+    """The whole pipeline, once. Returns (a person must act?, what needs attention)."""
 
     started_at = datetime.now(timezone.utc).isoformat()
 
@@ -240,7 +262,7 @@ def main():
     needs_human = NEEDS_HUMAN_EXIT_CODE in codes
 
     # ---- 3. summary ----
-    run_summary(started_at, problems)
+    attention = run_summary(started_at, problems)
 
     # ---- analysis 1: text in new images; new videos → scenes + speech ----
     if importlib.util.find_spec("easyocr"):
@@ -262,12 +284,12 @@ def main():
     start(config.BANK_REPORTS_SCRIPT, env).wait()
 
     # ---- data check: no duplicates, no loose rows ----
-    data_check()
+    attention += data_check()
 
     # ---- everything in one Excel file: 8- data/instagram_data.xlsx ----
     start(config.EXPORT_SCRIPT, env).wait()
 
-    sys.exit(NEEDS_HUMAN_EXIT_CODE if needs_human else 0)
+    return needs_human, attention
 
 
 def data_check():
@@ -285,6 +307,8 @@ def data_check():
     print("\n" + text, flush=True)
 
     write_to_summary_log(text)
+
+    return [f"Data check: {p}" for p in found]
 
 
 if __name__ == "__main__":

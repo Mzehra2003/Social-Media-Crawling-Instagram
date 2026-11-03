@@ -93,6 +93,7 @@ instagram/
 ├── 8- data/                            ← results, created on first run (NOT committed)
 │   ├── intel.db                        ← the database (tables below)
 │   ├── reports/<date>/                 ← overview.md + one report per bank
+│   ├── backups/                        ← a copy of the database after every run (newest 14)
 │   ├── instagram_data.xlsx             ← OPEN THIS: all the data in one Excel file, updated every run
 │   ├── reviews/                        ← translation review sheets (for an Arabic speaker)
 │   ├── media/<bank>/<shortcode>/       ← downloaded images and videos (+ scenes/: video screenshots)
@@ -103,7 +104,7 @@ instagram/
 │   ├── 1- RUNBOOK.md                   ← daily running, outputs, troubleshooting
 │   ├── 2- KNOWN_LIMITATIONS.md         ← what each collector can/can't get + analysis limits
 │   ├── 3- PROJECT_HISTORY.md           ← what was built, when, and why (decisions)
-│   ├── 4- PRODUCTION_ROADMAP.md        ← what's needed for production (+ scheduler design)
+│   ├── 4- PRODUCTION_ROADMAP.md        ← what's needed for production, in order
 │   ├── 5- DEDUPLICATION.md             ← how everything is stored exactly once, and checked every run
 │   └── 6- ORIGINAL_DESIGN_PLAN.md      ← the original plan (historical)
 │
@@ -116,6 +117,7 @@ instagram/
 ├── pipeline/                           ← code shared by all scripts (no need to open)
 │   ├── store.py                        ← saves everything into the database, each record once
 │   ├── integrity.py                    ← data check after every run: no duplicates, no loose rows
+│   ├── unattended.py                   ← for scheduled runs: one run at a time, backups, old logs, alerts
 │   ├── media.py                        ← downloads images and videos
 │   ├── mention_filter.py               ← noise rules for posts by others (used while collecting)
 │   ├── textnorm.py                     ← one text normalisation for all matching (Arabic, fancy letters)

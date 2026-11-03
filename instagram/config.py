@@ -64,6 +64,10 @@ DB_PATH = os.path.join(DATA_DIR, "intel.db")
 
 EXPORT_FILE = os.path.join(DATA_DIR, "instagram_data.xlsx")   # the one file to open: rewritten every run
 
+BACKUP_DIR = os.path.join(DATA_DIR, "backups")                 # a copy of the database after every run
+
+RUN_LOCK_FILE = os.path.join(DATA_DIR, "run.lock")             # exists while a run is in progress
+
 LOGIN_DIR = os.path.join(BROWSER_DIR, "4- login")              # never committed
 
 SESSION_FILE = os.path.join(LOGIN_DIR, "ig_session.json")      # cookie backup
@@ -95,6 +99,16 @@ NEEDS_HUMAN_EXIT_CODE = 2          # a collector exits with this when a person m
 
 
 # =========================================================
+# RUNNING UNATTENDED (scheduled runs)
+# =========================================================
+RUN_LOCK_HOURS = 12                # a run lock older than this belongs to a run that died, and is taken over
+
+BACKUPS_KEPT = 14                  # database copies kept in 8- data/backups/ (one per run, newest kept)
+
+LOGS_KEPT_DAYS = 90                # log files and failure screenshots older than this are deleted
+
+
+# =========================================================
 # SECRETS (from .env)
 # =========================================================
 load_dotenv(os.path.join(BASE_DIR, ".env"))
@@ -104,6 +118,9 @@ IG_ACCESS_TOKEN = os.getenv("IG_ACCESS_TOKEN")
 IG_BUSINESS_ID = os.getenv("IG_BUSINESS_ID")
 
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")   # Haiku: translation + video scene descriptions
+
+ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL")   # optional: a Teams / Slack incoming webhook that
+                                                     # receives a message when a run needs attention
 
 
 # =========================================================

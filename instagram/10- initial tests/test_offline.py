@@ -541,5 +541,58 @@ except sqlite3.IntegrityError:
 upgraded.close()
 
 
+# ---------------------------------------------------------
+# RUNNING UNATTENDED (pipeline/unattended.py) — in a temporary folder
+# ---------------------------------------------------------
+import time  # noqa: E402
+
+from pipeline import unattended  # noqa: E402
+
+config.RUN_LOCK_FILE = os.path.join(TMP, "run.lock")
+config.BACKUP_DIR = os.path.join(TMP, "backups")
+config.DB_PATH = DEDUP_DB
+config.LOG_DIR = os.path.join(TMP, "logs")
+os.makedirs(config.LOG_DIR, exist_ok=True)
+
+with unattended.run_lock():
+    try:
+        with unattended.run_lock():
+            check("run lock: a second run while one is in progress stops", False)
+    except SystemExit as e:
+        check("run lock: a second run while one is in progress stops", e.code == 0)
+check("run lock: released when the run ends", not os.path.exists(config.RUN_LOCK_FILE))
+
+open(config.RUN_LOCK_FILE, "w").close()
+old = time.time() - (config.RUN_LOCK_HOURS + 1) * 3600
+os.utime(config.RUN_LOCK_FILE, (old, old))
+with unattended.run_lock():
+    taken_over = True
+check("run lock: a lock left by a run that died is taken over", taken_over)
+
+config.BACKUPS_KEPT = 2
+for minute in range(3):
+    os.makedirs(config.BACKUP_DIR, exist_ok=True)
+    open(os.path.join(config.BACKUP_DIR, f"intel_2026_01_01_00{minute:02d}.db"), "w").close()
+unattended.backup_database()
+backups = sorted(os.listdir(config.BACKUP_DIR))
+check("backup: a readable copy of the database, only the newest kept",
+      len(backups) == 2 and sqlite3.connect(os.path.join(config.BACKUP_DIR, backups[-1]))
+      .execute("SELECT COUNT(*) FROM posts").fetchone()[0] > 0)
+
+for name, age_days in (("old.log", config.LOGS_KEPT_DAYS + 1), ("new.log", 1)):
+    path = os.path.join(config.LOG_DIR, name)
+    open(path, "w").close()
+    stamp = time.time() - age_days * 86400
+    os.utime(path, (stamp, stamp))
+unattended.delete_old_files()
+check("old logs deleted, recent ones kept", os.listdir(config.LOG_DIR) == ["new.log"])
+
+config.ALERT_WEBHOOK_URL = None
+unattended.alert(["something"])                                 # no URL: nothing sent, no error
+config.ALERT_WEBHOOK_URL = "http://127.0.0.1:9/unreachable"
+unattended.alert(["something"])                                 # unreachable: reported, never raised
+check("alert: no address set or unreachable → the run carries on", True)
+
+
 print("\nALL TESTS PASSED" if not check.failed else "\nSOME TESTS FAILED")
 sys.exit(1 if check.failed else 0)

@@ -3,7 +3,7 @@
 > **Historical document, written 2026-10-22 before building.** It records the reasoning behind the design.
 > The built system follows the same hybrid idea, but some details differ:
 > - Collectors live in `module 1- Business Discovery/` and `module 2- Browser/`, not in a `collectors/` folder.
-> - Processing (phases 6–8) uses OCR for text in images and video scenes, local speech-to-text, Claude Haiku for English + Arabic text tables, and keyword rules for intel, comment insights and reports. The scheduler design is in [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md).
+> - Processing (phases 6–8) uses OCR for text in images and video scenes, local speech-to-text, Claude Haiku for English + Arabic text tables, and keyword rules for intel, comment insights and reports. Running it on a schedule is set up as in [4- PRODUCTION_ROADMAP.md § 2](4-%20PRODUCTION_ROADMAP.md#2-set-up-on-the-production-machine-it).
 > - The browser collects only new posts (no history backfill) and uses a permanent browser profile for its login.
 >
 > **For how the system works now, see [`../0- README.md`](../0-%20README.md).**
