@@ -3,7 +3,7 @@
 # │                                                                         │
 # │ WHEN   Every crawl (instagram/3- main.py), before anything is saved.    │
 # │ WHY    Instagram is noisy. These rules decide what gets collected at    │
-# │        all, so only clean, relevant data enters the database.           │
+# │        all, so only relevant data enters the database.                  │
 # │ WHAT   1. Banks: which banks to track, their accounts and names.        │
 # │        2. Noise rules: when a post by someone else counts as being      │
 # │           about a bank (e.g. "Adib" is also a first name).              │

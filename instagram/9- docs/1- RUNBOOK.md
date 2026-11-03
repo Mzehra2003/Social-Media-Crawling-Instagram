@@ -10,7 +10,7 @@ From the repo root:
 ```
 python "instagram/3- main.py"
 ```
-**Run it at least once a day.** Stories disappear 24 hours after posting, so runs more than 24 hours apart can miss stories. Twice a day is safest. (Automatic scheduling is designed but not built; see [PRODUCTION_ROADMAP.md § Design A](4-%20PRODUCTION_ROADMAP.md#design-a--automatic-scheduled-crawling).)
+**Run it at least once a day.** Stories disappear 24 hours after posting, so runs more than 24 hours apart can miss stories. Twice a day is safest. (For automatic runs, see the scheduler design in [PRODUCTION_ROADMAP.md § Design A](4-%20PRODUCTION_ROADMAP.md#design-a--automatic-scheduled-crawling).)
 
 ### What happens
 ```mermaid
@@ -134,7 +134,7 @@ Every run of `3- main.py` writes **`instagram/8- data/instagram_data.xlsx`**: al
 | `🛑 Token problem` | API token expired or revoked | Renew it: [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal) |
 | `🛑 STOPPED — Instagram needs a human` / `No saved login` | Browser logged out or Instagram wants verification | Run `save_session.py` and log in: [Module 2 SETUP.md](../5-%20module%202-%20Browser/2-%20SETUP.md#step-3--log-in-once) |
 
-**Exit codes** (for automation later): `0` = OK, `2` = a human is needed (token or login).
+**Exit codes** (for automation later): `0` = OK, `2` = a person needs to act (API access, token or Instagram login).
 
 ---
 

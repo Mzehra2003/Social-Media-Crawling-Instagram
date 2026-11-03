@@ -3,7 +3,7 @@
 > **Historical document, written 2026-10-22 before building.** It records the reasoning behind the design.
 > The built system follows the same hybrid idea, but some details differ:
 > - Collectors live in `module 1- Business Discovery/` and `module 2- Browser/`, not in a `collectors/` folder.
-> - Processing (phases 6–8) was built **without AI models**: OCR for text in images, then keyword rules for intel, comment insights and reports. Speech-to-text was dropped at first and added on 2026-10-29, together with Claude Haiku translation into English + Arabic text tables; scheduling is designed but not switched on.
+> - Processing (phases 6–8) uses OCR for text in images and video scenes, local speech-to-text, Claude Haiku for English + Arabic text tables, and keyword rules for intel, comment insights and reports. The scheduler design is in [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md).
 > - The browser collects only new posts (no history backfill) and uses a permanent browser profile for its login.
 >
 > **For how the system works now, see [`../0- README.md`](../0-%20README.md).**
@@ -117,7 +117,7 @@ Both collectors follow the **same interface** (`collectors/base.py`) and output 
 
 - Uses Meta's **Business Discovery** endpoint: our own Instagram Business account asks for public data about another Business/Creator account (the banks).
 - Per post it returns: post ID, **permalink/shortcode**, exact **timestamp**, **caption**, media type, image/video link, thumbnail, **like and comment counts**, and **carousel children**.
-- **Requirements (one-time setup):**
+- **One-time setup:**
   1. An Instagram **Business or Creator** account
   2. linked to a **Facebook Page**
   3. a **Meta developer app**

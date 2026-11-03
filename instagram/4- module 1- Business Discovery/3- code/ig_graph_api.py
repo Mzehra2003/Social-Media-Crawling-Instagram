@@ -182,7 +182,7 @@ class GraphAPICollector:
         message = error.get("message", "")
 
         if code in TOKEN_ERROR_CODES:
-            raise TokenError(f"Token problem: {message}")
+            raise TokenError(f"Token problem: {message} — update IG_ACCESS_TOKEN in instagram/.env")
 
         if code in RATE_LIMIT_CODES:
             raise RateLimited(message)
@@ -193,8 +193,14 @@ class GraphAPICollector:
     # token check
     # -----------------------------------------------------
     def check(self):
+        """First call of every run, on our own account. If Meta refuses it, nothing else will work:
+        a person has to look at the app or token (it's not a problem with any one bank)."""
 
-        data = self._get(config.IG_BUSINESS_ID, {"fields": "id,username"})
+        try:
+            data = self._get(config.IG_BUSINESS_ID, {"fields": "id,username"})
+        except BankError as e:
+            raise TokenError(f"Meta refused access ({e}) — check the app's status in Meta for Developers "
+                             f"and the token in instagram/.env") from e
 
         log.info("✅ Token works — connected as @%s", data.get("username"))
 
@@ -327,7 +333,7 @@ class GraphAPICollector:
 
         except TokenError as e:
 
-            log.critical("🛑 STOPPED — %s. Update IG_ACCESS_TOKEN in instagram/.env.", e)
+            log.critical("🛑 STOPPED — %s. The browser covers the banks this run.", e)
 
             return NEEDS_HUMAN_EXIT_CODE
 

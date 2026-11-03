@@ -43,7 +43,7 @@ For what exists today, see [../0- README.md](../0-%20README.md). For what was do
 | # | Task | Why | Where |
 |---|---|---|---|
 | 4.1 | **Define the hand-off format** with the downstream team (enrichment, dashboards) | The crawler already produces one standard post record. The raw data is kept too, so any field can be re-extracted later. | `pipeline/store.py` (`posts`, `media` tables), `8- data/raw/`, `7- export.py` |
-| 4.2 | **Analysis**: built (text in images/video, intel per post, comment insights, reports), with keyword rules and quality checks. Next: keep growing the keyword lists and reference examples, or add a local AI model on a stronger machine if broader coverage is needed. | Offers often appear only in images; comments show what customers ask and bring up | [6- analysis/](../6-%20analysis/1-%20README.md) |
+| 4.2 | **Analysis**: text in images, video scenes and speech, English + Arabic text tables (Claude Haiku translation, reviewed by an Arabic speaker), intel per post, comment insights, reports. Next: grow the keyword lists, glossary and reference examples; choose the translation model from the review results. | Offers often appear only in images; comments show what customers ask and bring up | [6- analysis/](../6-%20analysis/1-%20README.md) |
 | 4.3 | **Other platforms** (LinkedIn, X, bank websites) as new collectors producing the same record | Same pipeline, more sources | Earlier LinkedIn prototype (not in this repo) |
 
 ## 5. Code quality and maintenance
@@ -61,7 +61,7 @@ For what exists today, see [../0- README.md](../0-%20README.md). For what was do
 
 ## Design A — Automatic scheduled crawling
 
-> **Update:** `3- main.py` now runs Module 1 and then Module 2, so a scheduler only needs `SCHEDULED_JOBS = [os.path.join(BASE_DIR, "3- main.py")]` instead of the browser script below.
+> **Note:** `3- main.py` runs the whole pipeline (both collectors, the analysis, the data check and the Excel file), so a scheduler only needs `SCHEDULED_JOBS = [os.path.join(BASE_DIR, "3- main.py")]` instead of the browser script below.
 
 ### What it is
 A `scheduler.py` in `instagram/` that runs the collectors automatically at fixed times, on any machine (laptop, office PC or server), instead of someone starting them by hand.

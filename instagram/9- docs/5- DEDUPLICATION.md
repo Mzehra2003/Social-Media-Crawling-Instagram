@@ -61,11 +61,11 @@ At the end of every run, `3- main.py` runs a data check (`pipeline/integrity.py`
 - **No loose rows:** no media, engagement readings, comments or intel without their post; no image text without its media item; no row in `text_en` without its twin in `text_ar`, and the other way round.
 - **No post stored both as a bank's own post and as a post by others.**
 
-A clean run reports `✅ Data check: no duplicates, no loose rows.` Anything else is listed by name, in the run where it appears.
+A run with no problems reports `✅ Data check: no duplicates, no loose rows.` Anything else is listed by name, in the run where it appears.
 
 ## Older databases
 
-A database created before these rules is upgraded automatically the first time it is opened. Repeated engagement readings from the same run (less than 30 minutes apart) are reduced to the latest one, posts saved in both tables are resolved, and the new keys are enforced from then on. Applied to the prototype's database on 2026-10-30, the upgrade removed **37** repeated engagement readings (394 → 357) and **4** collaboration posts from the posts by others (347 → 343), and linked **1** repost. The data check then reported no problems. A full copy of the database was taken beforehand.
+A database created before these rules is upgraded automatically the first time it is opened. Repeated engagement readings from the same run (less than 30 minutes apart) are reduced to the latest one, posts saved in both tables are resolved, and the new keys are enforced from then on. The prototype's database was upgraded this way on 2026-10-30, and the data check reports no problems.
 
 ## Tested
 

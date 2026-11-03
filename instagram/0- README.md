@@ -118,7 +118,7 @@ instagram/
 │   ├── integrity.py                    ← data check after every run: no duplicates, no loose rows
 │   ├── media.py                        ← downloads images and videos
 │   ├── mention_filter.py               ← noise rules for posts by others (used while collecting)
-│   ├── textnorm.py                     ← one text clean-up for all matching (Arabic, fancy letters)
+│   ├── textnorm.py                     ← one text normalisation for all matching (Arabic, fancy letters)
 │   └── logs.py                         ← one logging setup for every script
 └── requirements.txt                    ← Python packages to install
 ```
@@ -150,7 +150,7 @@ Everything is stored in one SQLite file, `8- data/intel.db`.
 | `comments` | comment or reply | `comment_id`, `shortcode`, `parent_id` (replies), `username`, `text`, `created_at_utc`, `likes`, `is_bank` (1 = written by the bank) |
 | `intel` | post or story (analysis) | `campaign_type`, `products`, `offers`, `amounts`, `cta`, `links`, `segments`, `partners`, `valid_until`, `key_message`, `summary`, `evidence` (why), `repost_of` (the earlier post it repeats) |
 | `comment_insights` | post with collected comments (analysis) | `topics` (products customers bring up), `questions`, `bank_replies`, `questions_answered`, `examples` |
-| `media_text` | image or video read by the analysis | `shortcode`, `position`, `text` (clean), `lines_json` (every line read, with confidence), `scenes_json` (videos: each scene's time, screenshot, text, description), `speech`, `speech_language`, `status` (ok / failed / unreadable) + `notes`, `frames_read` |
+| `media_text` | image or video read by the analysis | `shortcode`, `position`, `text` (lines read with confidence), `lines_json` (every line read, with confidence), `scenes_json` (videos: each scene's time, screenshot, text, description), `speech`, `speech_language`, `status` (ok / failed / unreadable) + `notes`, `frames_read` |
 | `text_en` / `text_ar` | piece of text per run (caption, image text, video scene, video speech, comment, post by others), in English / in Arabic | `run_id`, `post_id`, `bank_id`, `source`, `item_ref`, `author`, `is_bank`, `text_eng` / `text_ar`, `original_language`, `text_origin` (original / bank's own version / translated), `translation_model`, `posted_at_utc`, `collected_at_utc`, `metadata` (JSON snapshot: link, likes, comments, views, reposts, the post's stored image/video files…), `source_hash`. Readable in Excel: sheets **Text (English)** / **Text (Arabic)** |
 | `mentions` | post by another user about a bank (noise filtered out when collected) | `shortcode`, `bank_id`, `author`, `found_via` (`search`/`tagged`), `posted_at_utc`, `caption`, `likes`, `comments` |
 | `mention_insights` | post by others (analysis) | `products`, `offers`, `segments`, `key_message` |

@@ -153,6 +153,10 @@ session = FakeSession([{"error": {"code": 190, "message": "token expired"}}])
 code = api.GraphAPICollector(store2, download=False, session=session).run([BANK])
 check("expired token → exit code 2 (needs a human)", code == 2)
 
+session = FakeSession([{"error": {"code": 200, "message": "API access blocked."}}])
+code = api.GraphAPICollector(store2, download=False, session=session).run([BANK])
+check("Meta refuses access on the first check → clean stop, exit code 2 (needs a human), no crash", code == 2)
+
 store3 = Store(os.path.join(TMP, "c.db"))
 session = FakeSession([ME, {"error": {"code": 110, "message": "not a business account"}}])
 api.GraphAPICollector(store3, download=False, session=session).run([BANK])

@@ -19,7 +19,7 @@ Meta's official API (Module 1) is the most reliable source, but it **deliberatel
 | Age-gated accounts | ❌ | ✅ | Browser only |
 | **Posts by others** (that tag or name a bank) | ❌ needs Meta's app review | ✅ | Browser only (§ 5) |
 | Shares, saves, story views, reach | ❌ | ❌ | **Not public** for other accounts |
-| Tagged accounts, music, location, follower counts | ❌ / partly | ✅ | **Not collected by choice**: not needed for the intel so far. Each would be a small addition if needed. |
+| Tagged accounts, music, location, follower counts | ❌ / partly | ✅ | Available to add: each is a small addition to the browser collector. |
 
 ---
 
@@ -60,7 +60,7 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 
 - Meta's API only allows hashtag search and tagged posts for other accounts after an **app review** ("Instagram Public Content Access"), so the browser collects them.
 - Instagram's search shows **top posts**, not every post, and the bank's Tagged tab shows what the bank lets appear there. So these are a sample of what people say, not a complete count.
-- Noise is filtered out while collecting, so it never enters the database. The rules lean towards clean data: a post that names ADIB only as "ADIB", with no banking or UAE word, is not collected (e.g. an employee's farewell post), because the same word is a common first name.
+- Noise is filtered out while collecting, so it never enters the database. The rules lean towards relevant data: a post that names ADIB only as "ADIB", with no banking or UAE word, is not collected (e.g. an employee's farewell post), because the same word is a common first name.
 
 ## 6. Engagement
 
@@ -70,7 +70,7 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 
 ## 7. Analysis
 
-- **Text in images and videos** is read with OCR (Arabic + English). Decorative graphics produce misreads, so low-confidence lines are kept out of the clean text but saved for checking.
+- **Text in images and videos** is read with OCR (Arabic + English). Decorative graphics produce misreads, so low-confidence lines are kept out of the stored text but saved for checking.
 - **Video scenes:** at most 15 moments are read per video, spread across the whole video, so very busy videos can have more scenes than are captured. Reading is slow on a laptop: about 1 to 1½ minutes per video including speech, so a first run over a few hundred old videos takes hours.
 - **Speech-to-text** (Whisper `small`, local) works well on English and formal Arabic, but is rough on **Gulf dialect** and on English terms inside Arabic speech (e.g. "Budgeting Tool" heard as "Pudgeting Tool"). In the first 69 videos, 25 had speech. A bigger model (`WHISPER_MODEL` in `config.py`) is more accurate but slower. Music-only videos, videos with no sound track, filler words Whisper "hears" in music and unclear-language noise are stored as no speech, by fixed rules (see [6- analysis/1- README.md](../6-%20analysis/1-%20README.md)). A file that can't be read is marked `unreadable` with the reason instead of stopping the run.
 - **Translation and scene descriptions** use Claude Haiku (first attempt). Machine translation can miss nuance, slang and banking terms (Islamic "covered card" vs "secured card"): a glossary in `2- label_rules.yaml` fixes known terms, and a review sheet (`2- text_tables.py --review`) measures quality. Every row records where its text comes from (`text_origin`, `translation_model`), and the original is always kept in the other table. Without an API key, translations wait (empty) until a run with a key.

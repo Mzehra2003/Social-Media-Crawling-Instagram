@@ -13,7 +13,7 @@ How to set up the logged-in browser that collects **stories**, **videos the API 
 - Before the first crawl, use it normally for a day or two (profile picture, bio, follow a few pages). Brand-new empty accounts get challenged most.
 
 ## Step 2 — Install
-Install the requirements and Chromium: [instagram/0- README.md → Quick start, step 1](../0-%20README.md#quick-start-setup-order).
+Install the Python packages and Chromium: [instagram/0- README.md → Quick start, step 1](../0-%20README.md#quick-start-setup-order).
 
 ## Step 3 — Log in once
 ```

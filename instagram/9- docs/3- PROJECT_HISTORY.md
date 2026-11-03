@@ -45,7 +45,7 @@ Current status: the [root README](../../README.md#current-status). What's left f
 
 **Modules 1 and 2 now run together**, at the same time.
 
-**Analysis built**, the "making sense of it" stage, with **local tools and no AI**:
+**Analysis built**, the "making sense of it" stage, with **local tools**:
 1. **Reading text inside images and video frames** (EasyOCR, Arabic + English). Offers often appear only in the visuals, e.g. *"15% off on total bill · valid until 31/10/2026"* in a story.
 2. **Intel per post and story**, with the LinkedIn prototype's fields: campaign type, products, offer with amounts, CTA, customer segment, partners, end date, summary. Done with **keyword rules** from an editable English + Arabic list.
 3. **Comment insights:** the products customers bring up, their questions, and how often the bank replies and answers them.
@@ -56,22 +56,22 @@ Current status: the [root README](../../README.md#current-status). What's left f
 **Quality built into the system:** a keyword-file check on every run, matching rules (plurals, Arabic prefixes, numbers), "not this" lists, and **hand-checked reference examples measured every run and enforced by the tests**. Working through real unclassified posts raised campaign-type coverage from **68% to 97%**.
 
 
-### 2026-10-28 — From noisy data to clean data
+### 2026-10-28 — Noise filtering and label accuracy
 The objective: turn chaotic, unstructured Instagram data into **clean, structured, usable** intel.
 - **Noise filtering for posts by others, at collection.** Only posts really about a bank are saved: of 398 found by search and Tagged tabs, **331 are kept**. Noise such as "Adib" as a first name, #adcb on unrelated photos and the banks' own country accounts never enters the database. Each post is checked against every bank, so news about ADIB found while searching for FAB is credited to ADIB.
 - **Two rule files, one job each:** `1- collection_rules.yaml` (banks + noise rules, read while collecting) and `2- label_rules.yaml` (label keywords, read by the analysis). Colleagues edit these, not code.
-- **Label accuracy:** over-general keywords fixed after checking real posts: an offer is always labelled an offer ("profit rate" is Islamic interest), "Abu Dhabi **Islamic** Bank" no longer tags every ADIB post as the Islamic-banking product, "UAE **National** Day" and "الدرهم **الإماراتي**" no longer mean Emirati customers, "we're excited to **share**" no longer means investment.
-- Hand-checked reference examples trimmed to the ones that matter (one per label, noise rule and fix): **41/41**, enforced by the tests.
+- **Label accuracy,** checked against real posts: an offer is always labelled an offer ("profit rate" is Islamic interest); "Abu Dhabi **Islamic** Bank" is the bank's name, not the Islamic-banking product; "UAE **National** Day" and "الدرهم **الإماراتي**" are not Emirati customers; "we're excited to **share**" is not investment.
+- Hand-checked reference examples, one per label, noise rule and fix: **41/41**, enforced by the tests.
 
 ### 2026-10-29 — Structured text in English and Arabic; videos broken up
 - **Two text tables, `text_en` and `text_ar`:** every piece of text (captions, text in images, video scenes, video speech, comments, posts by others) in English and in Arabic, with the same rows and columns. One row per piece **per run**, with a `metadata` snapshot of its numbers (likes, comments, views, reposts, link…), so each run is a full snapshot.
 - **Translation: first attempt with Claude Haiku** (`claude-haiku-5-5`, Anthropic API). Arabic → English for `text_en`, English → Arabic for `text_ar`, mixed text into both. Every row records where its text comes from (`text_origin`): as written, **the bank's own version** (bilingual captions split, no translation needed), or translated. Haiku follows a **banking glossary** (covered card, takaful, murabaha, «السموحة منك» = "we apologise"…) kept in `2- label_rules.yaml`. The same text is never translated twice. The model name is one line in `config.py`, so it can be swapped later.
 - **Translation review:** `2- text_tables.py --review` makes a sheet of 15 translated pieces, Arabic and English side by side, for an Arabic speaker to mark yes / minor issue / wrong. **Their marks decide whether Haiku stays or a stronger model is used.**
 - **Videos broken into scenes**, the LinkedIn prototype's idea improved: instead of a frame every 5 seconds sent to an AI model, a quick local look finds every moment where the picture **or the text on screen** changes; up to 15 of them, spread across the video, are read and saved as scenes with screenshots. Haiku describes each screenshot.
-- **Speech-to-text** with Whisper (local), which was dropped in the original plan, is now built: what is said in each video goes into the text tables and into the intel.
+- **Speech-to-text** with Whisper (local): what is said in each video goes into the text tables and into the intel.
 - **First real run (69 videos, last 14 days):** 804 scenes, 25 videos with speech (17 English, 8 Arabic). Two problems showed up: two videos with no sound track crashed the speech step, and Whisper "heard" the word "you" in six music-only videos.
-- **Hard rules instead of fixes after the fact:** rather than patching each problem as it appears, every image and video now ends with one recorded outcome (`ok` / `failed` / `unreadable`, with the reason). Bad files are caught before reading, unexpected errors are retried and then given up, and fixed rules decide what counts as speech. A bad file can no longer stop a run or put garbage in the tables. The same "never crash, retry next run" rule applies to the Haiku step.
-- **First Haiku run (1,808 pieces):** checks on the output found translations where the Arabic side kept only the on-screen text of a video scene, or stayed in English. Fixed with a clearer instruction ("translate the whole text into each language") and a **hard rule on every translation**: each side must be in its language and nothing may be dropped, or the translation is rejected and retried next run.
+- **Hard rules for every image and video:** each ends with one recorded outcome (`ok` / `failed` / `unreadable`, with the reason). Bad files are caught before reading, unexpected errors are retried and then given up, and fixed rules decide what counts as speech. A bad file can't stop a run or put wrong data in the tables. The same "never crash, retry next run" rule applies to the Haiku step.
+- **A hard rule on every translation:** Haiku is asked for the whole text in each language, and every translation is checked before it is stored: each side must be in its language and complete compared with the original. A translation that fails is retried next run.
 - **Analysis scripts numbered in run order:** `1- read_media`, `2- text_tables`, `3- extract_intel`, `4- bank_reports`.
 
 ### 2026-10-30 — Deduplication: every record stored exactly once
@@ -81,7 +81,7 @@ An audit of the database showed that most tables were already protected by uniqu
 - **Reposts linked, not deleted:** same bank, same caption and same picture (64-bit picture fingerprint). Reports count the campaign once.
 - **Collaboration posts** stored once, as the bank's own post.
 - **A data check after every run** (`pipeline/integrity.py`): no duplicate keys, no loose rows.
-- Applied to the existing data: 37 repeated readings removed, 4 collaboration posts resolved, 1 repost linked; the data check is clean. Full method: [5- DEDUPLICATION.md](5-%20DEDUPLICATION.md).
+- The existing data follows the same rules, and the data check reports no problems. Full method: [5- DEDUPLICATION.md](5-%20DEDUPLICATION.md).
 
 ---
 
@@ -96,13 +96,13 @@ An audit of the database showed that most tables were already protected by uniqu
 | **Download media at collection time; keep raw data** | Media links expire; raw data lets any field be re-extracted later | Store links / parsed fields only |
 | **14-day window** | Re-reading the last 14 days tracks engagement over time and gives a new bank 14 days of history | Deeper backfill; no engagement history |
 | **Collect engagement and comment text, with usernames** | Needed for intel and SWOT. Usernames can be filtered later; dropping them can't be undone. | Content only |
-| **Analysis by keyword rules, not AI** | Seconds per run, every result explained, editable by non-coders. A local AI model would take hours a day on a laptop. | An AI model per post (LinkedIn approach); local AI model |
+| **Intel by keyword rules** | Seconds per run, every result explained, editable by non-coders. A local AI model would take hours a day on a laptop. | An AI model per post (LinkedIn approach); local AI model |
 | **Claude Haiku for translation and scene descriptions (first attempt)** | Every piece of text is needed in English and Arabic. Haiku is Anthropic's fastest, lightest model, suited to many short texts; each different text is translated once. Everything else runs locally. | Local translation models (weaker on Gulf Arabic, slow on a laptop) |
 | **Videos: scenes on picture OR text change, plus speech** | Offers often appear as new text on the same background, or are only spoken. A quick local look picks the moments; only those are read. | A frame every N seconds (misses or repeats); every frame to an AI model (LinkedIn approach) |
 | **Uniqueness enforced by the database; every write atomic** | Code can have bugs; a unique key can't be bypassed. Atomic writes stay correct with two collectors today and many workers in production, and carry over unchanged to PostgreSQL. See [5- DEDUPLICATION.md](5-%20DEDUPLICATION.md). | Checking for duplicates in code; cleaning duplicates up afterwards |
 | **Reposts linked, not deleted** | A repost is a real post with its own engagement; linking keeps the data and still counts the campaign once | Deleting reposts; matching on caption alone (would merge weekly greetings with new pictures) |
 | **Hard rules for every media file** | Whatever Instagram sends (no sound, broken file, music only), each item ends with a recorded outcome and reason; the run never crashes and nothing waits for someone to notice | Fixing each problem after it appears |
 | **Quality checks inside the system** | Mistakes are caught automatically (reference examples, keyword check), not by someone spotting them | Manual review |
-| **Run by hand; scheduling deferred** | The deployment machine is undecided. A scheduler is designed and tested in the roadmap. | Built-in scheduler |
+| **One command per run; scheduler designed separately** | The scheduler depends on the machine it will run on; its design is ready in the roadmap. | Built-in scheduler |
 | **Filter noise at collection; label after** | Garbage never enters the database. Labels stay in the analysis, so a keyword fix re-labels every past post without re-crawling, and a labelling problem can never break collection. | Keeping every candidate and filtering later (stores garbage) |
 | **SQLite; bank list as data** | Zero setup and plain SQL (easy move to Postgres); adding a bank = adding an entry | Postgres from day one; banks in code |

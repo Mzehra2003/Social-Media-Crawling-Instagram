@@ -1,5 +1,5 @@
 # =========================================================
-# EXTRACT INTEL — the LinkedIn prototype's fields, without AI
+# EXTRACT INTEL — campaign, products, offer, CTA, segment per post (keyword rules)
 # =========================================================
 # For every post and story: campaign type, products, offers (with amounts),
 # call to action, customer segments, partners, end dates, key message and a

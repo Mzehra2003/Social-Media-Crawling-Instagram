@@ -1,7 +1,7 @@
 # =========================================================
 # BANK REPORTS — one readable report per bank + a cross-bank overview
 # =========================================================
-# The LinkedIn prototype's "insight generator", without AI: it puts together
+# Per-bank reports built from the collected data and keyword rules: it puts together
 # the facts already extracted (intel, comment insights, engagement) for the
 # last REPORT_DAYS days. Facts only — every number can be traced back to
 # posts in the database; the SWOT section lists signals for an analyst to
@@ -212,7 +212,7 @@ def bank_markdown(f, days, overview):
 
     lines = [
         f"# {b['name']} — Instagram, last {days} days",
-        f"*Generated {datetime.now(config.UAE):%Y-%m-%d %H:%M} UAE · facts from collected data (keyword rules, no AI)*",
+        f"*Generated {datetime.now(config.UAE):%Y-%m-%d %H:%M} UAE · facts from collected data (keyword rules)*",
         "",
         "## Activity",
         f"- **{len(f['posts'])} posts** ({bullet_counts(f['kinds'])}) and **{len(f['stories'])} stories**",
@@ -291,7 +291,7 @@ def overview_markdown(facts, days):
 
     lines = [
         f"# Competitor overview — Instagram, last {days} days",
-        f"*Generated {datetime.now(config.UAE):%Y-%m-%d %H:%M} UAE · facts from collected data (keyword rules, no AI)*",
+        f"*Generated {datetime.now(config.UAE):%Y-%m-%d %H:%M} UAE · facts from collected data (keyword rules)*",
         "",
         "| Bank | Posts | Stories | Offers | Top campaign type | Top product | Avg likes | Comments | Questions answered | Posts by others* |",
         "|---|---|---|---|---|---|---|---|---|---|",
@@ -352,7 +352,7 @@ def main():
 
     setup_logging("Analysis", "analysis")
 
-    parser = argparse.ArgumentParser(description="Per-bank Instagram reports (facts, no AI)")
+    parser = argparse.ArgumentParser(description="Per-bank Instagram reports (facts from collected data)")
 
     parser.add_argument("--days", type=int, help=f"period covered (default {config.REPORT_DAYS})")
 

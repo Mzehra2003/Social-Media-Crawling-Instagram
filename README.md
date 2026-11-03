@@ -45,7 +45,7 @@ Almost everything runs **locally, on this computer**. The one exception is trans
 | Analysis | ✅ Text in images, videos broken into scenes + speech-to-text, English + Arabic text tables, intel per post, comment insights, posts by others, per-bank reports |
 | Quality | ✅ Checked on every run against hand-checked examples (41/41); every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
 | Data | 404 posts, 34 stories, 708 media files (~1.6 GB), 309 comments, 331 posts by others. Kept locally, never in the repo. |
-| Running | By hand for now; a scheduler is designed but not switched on |
+| Running | One command: `python "instagram/3- main.py"`; scheduling design ready in the [roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md) |
 
 ## Getting started
 

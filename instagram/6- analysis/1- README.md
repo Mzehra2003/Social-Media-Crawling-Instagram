@@ -7,7 +7,7 @@ Everything runs **on this computer**, except one step: **Claude Haiku** (through
 **Why Haiku:**
 - **What it's for:** every piece of text is needed in both English and Arabic, and the banks post in both.
 - **Why not local translation:** local translation models are weak on Gulf Arabic and banking terms, and slow on a laptop.
-- **Why Haiku:** it's Anthropic's fastest, lightest model, which suits short texts in large numbers. Each different text is translated only once, and bilingual captions the bank already wrote twice aren't translated at all.
+- **Why Haiku:** it's Anthropic's fastest, lightest model, which suits short texts in large numbers. Each different text is translated only once, and bilingual captions use the bank's own two versions.
 - **It's an experiment:** a review sheet, marked by an Arabic speaker, decides whether Haiku is good enough or a stronger model should replace it. Swapping models is one line in `config.py`.
 
 > 👉 **How to set it up: [2- SETUP.md](2-%20SETUP.md)** (in this folder)
@@ -45,14 +45,14 @@ Four steps, one script each, run in this order by `../3- main.py` after collecti
   | Nonsense frame rate or length | Safe defaults; a video is looked at up to 10 minutes in |
   | No sound track, music only, a filler word Whisper "hears" in music ("you", "thanks for watching", «ترجمة نانسي قنقر»), too few words, or an unclear language | `ok`, stored as **no speech**, with the reason |
   | Speech-to-text fails | `ok`: the scenes are kept, the speech failure is noted |
-- **Keeping it clean and traceable:** each line read comes with a confidence score. Lines below 0.4 (usually decorative graphics misread as characters) are left out of the clean text but **still saved** in `lines_json`, so anything can be checked.
+- **Traceable:** each line read comes with a confidence score. Lines below 0.4 (usually decorative graphics misread as characters) are kept out of `text` but **still saved** in `lines_json`, so anything can be checked.
 
 **Output:** the `media_text` table, one row per image/video:
 
 | Column | |
 |---|---|
 | `shortcode`, `position` | Which post/story and which slide (same as `media`) |
-| `text` | The clean text, one line per line read (videos: all scenes together) |
+| `text` | The lines read with confidence, one per line (videos: all scenes together) |
 | `lines_json` | Every line read, with its confidence (and the frame time, for videos) |
 | `scenes_json` | Videos: every scene, with its time, screenshot, text, and Haiku's description (step 2) |
 | `speech`, `speech_language` | Videos: what is said, and in which language (`''` = no speech) |
@@ -119,9 +119,9 @@ Every run's log shows the coverage, e.g. `text_en: 312 rows — 140 original, 52
 
 **Without a key:** every piece is still saved in its own language; the other language stays empty. The first run with a key fills in **everything** still missing, including earlier runs.
 
-## Step 3 — Intel, comment insights, posts by others (`3- extract_intel.py`; keyword rules, no AI)
+## Step 3 — Intel, comment insights, posts by others (`3- extract_intel.py`; keyword rules)
 
-**Why rules instead of AI:** takes **seconds** for everything, and fully **transparent**. Every result records the exact words that triggered it (`evidence`), so nothing is a black-box guess.
+**Why keyword rules:** they take **seconds** for everything, and fully **transparent**. Every result records the exact words that triggered it (`evidence`), so nothing is a black-box guess.
 
 **How:** each post or story is checked against the keyword lists in **[`2- label_rules.yaml`](../2-%20label_rules.yaml)**, in English and Arabic, on the original text. Arabic spelling variants and Arabic digits are smoothed out, so one spelling covers the others. The text checked is the **caption + the text read inside its images/videos + what is said in its videos (step 1) + its story links**.
 
@@ -143,7 +143,7 @@ Every run's log shows the coverage, e.g. `text_en: 312 rows — 140 original, 52
 | `questions`, `tags_only` | Customer questions, and comments that only tag friends (giveaway entries). The bank's own comments are excluded. |
 | `bank_replies`, `questions_answered` | How many replies the bank wrote, and how many customer questions it answered |
 | `examples` | Up to 3 customer questions, word for word |
-**Posts by others** arrive already cleaned of noise (the collector applies the noise rules in [`1- collection_rules.yaml`](../1-%20collection_rules.yaml); see [Module 2](../5-%20module%202-%20Browser/1-%20README.md)). Each gets products, offers, customer segments and key message (table `mention_insights`). Campaign types are left out, because they describe a bank's own marketing.
+**Posts by others** arrive already filtered (the collector applies the noise rules in [`1- collection_rules.yaml`](../1-%20collection_rules.yaml); see [Module 2](../5-%20module%202-%20Browser/1-%20README.md)). Each gets products, offers, customer segments and key message (table `mention_insights`). Campaign types apply to a bank's own marketing, so they're set for the banks' posts only.
 
 **Rebuilt every run** (it takes seconds), so a keyword added to the YAML applies to every past post too.
 

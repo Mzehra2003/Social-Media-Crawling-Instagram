@@ -54,6 +54,20 @@ def start(script, env, *args):
     return subprocess.Popen([sys.executable, script, *args], cwd=os.path.dirname(script), env=env)
 
 
+def finished(process, name, problems):
+    """Wait for a collector. If it stopped because a person must act (token, login), or with an
+    unexpected error, note it for the run summary — it never passes silently. Returns its exit code."""
+
+    code = process.wait()
+
+    if code == NEEDS_HUMAN_EXIT_CODE:
+        problems.append(f"{name}: a person needs to act (API access, token or Instagram login) — see the messages above")
+    elif code != 0:
+        problems.append(f"{name} stopped with an error (exit code {code}) — see 8- data/logs/; tried again next run")
+
+    return code
+
+
 def write_to_summary_log(text):
     """Add text to today's run summary log (8- data/logs/summary_<date>.log)."""
 
@@ -64,8 +78,9 @@ def write_to_summary_log(text):
 # =========================================================
 # RUN SUMMARY
 # =========================================================
-def run_summary(started_at, needs_human):
-    """One line per bank: what was collected in this run, and what needs attention."""
+def run_summary(started_at, problems):
+    """One line per bank: what was collected in this run, and what needs attention
+    (starting with any collector that stopped)."""
 
     store = Store()
 
@@ -73,7 +88,7 @@ def run_summary(started_at, needs_human):
 
     lines = []
 
-    attention = []
+    attention = list(problems)
 
     header = (f"{'Bank':<27}{'API':<12}{'Browser':<12}{'Stories':<10}{'Comments':<11}{'Mentions':<10}"
               f"{'New posts':<11}{'New stories':<13}Result")
@@ -144,9 +159,6 @@ def run_summary(started_at, needs_human):
             f"{new_posts or 0:<11}{new_stories or 0:<13}{result}"
         )
 
-    if needs_human:
-        attention.insert(0, "A human is needed (API token or Instagram login) — see messages above")
-
     lines += ["-" * len(header),
               "Comments = comments collected (posts visited). Mentions = candidate posts by others found (the analysis sets noise aside). "
               "Visit cap / skipped items carry over to the next run.",
@@ -190,7 +202,7 @@ def main():
 
     env["IG_RUN_ID"] = started_at   # one run id for both collectors and the analysis (config.RUN_ID)
 
-    needs_human = False
+    problems = []   # collectors that stopped: listed under "Needs attention" in the run summary
 
     # ---- 1. both collectors at the same time ----
     print("\n========== Collecting: Module 1 (API) + Module 2 (browser), together ==========", flush=True)
@@ -204,12 +216,9 @@ def main():
 
     browser = start(config.MODULE_2_SCRIPT, env)
 
-    if api is not None and api.wait() == NEEDS_HUMAN_EXIT_CODE:
-        needs_human = True
-        print("⚠️  Module 1 token problem — the browser covers the banks this run.")
+    codes = [finished(api, "Module 1 (API)", problems)] if api else []
 
-    if browser.wait() == NEEDS_HUMAN_EXIT_CODE:
-        needs_human = True
+    codes.append(finished(browser, "Module 2 (browser)", problems))
 
     # ---- 2. what can only be known after the API finished ----
     store = Store()
@@ -220,16 +229,18 @@ def main():
 
     store.close()
 
-    if (leftover_videos or failed_banks) and not needs_human:
+    if (leftover_videos or failed_banks) and NEEDS_HUMAN_EXIT_CODE not in codes:
 
         print(f"\n========== After the API: {leftover_videos} withheld video(s), "
               f"API failed for: {failed_banks or 'none'} ==========", flush=True)
 
-        if start(config.MODULE_2_SCRIPT, env, "--after-api").wait() == NEEDS_HUMAN_EXIT_CODE:
-            needs_human = True
+        codes.append(finished(start(config.MODULE_2_SCRIPT, env, "--after-api"), "Module 2 (browser, after the API)",
+                              problems))
+
+    needs_human = NEEDS_HUMAN_EXIT_CODE in codes
 
     # ---- 3. summary ----
-    run_summary(started_at, needs_human)
+    run_summary(started_at, problems)
 
     # ---- analysis 1: text in new images; new videos → scenes + speech ----
     if importlib.util.find_spec("easyocr"):
