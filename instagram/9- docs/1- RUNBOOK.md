@@ -132,6 +132,7 @@ Every run of `3- main.py` writes **`instagram/8- data/instagram_data.xlsx`**: al
 | `Meta rate limit reached` | Too many API calls. Remaining banks fall to the browser. | — |
 | `⚠️ 0 items found` / `no story data was captured` | Something unexpected; a screenshot is saved in `8- data/logs/`. The run is marked failed and **retried next run**. | If it repeats, Instagram probably changed its data format: compare `8- data/raw/` with the parser in `ig_browser.py` |
 | `🛑 Token problem` | API token expired or revoked | Renew it: [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal) |
+| `🛑 STOPPED — Meta refused access (API error …)` | Meta's API turned down the app or token on the first check of the run. The browser collects every bank meanwhile. | Open the app in Meta for Developers and check its status and alerts; renew the token if needed ([Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal)) |
 | `🛑 STOPPED — Instagram needs a human` / `No saved login` | Browser logged out or Instagram wants verification | Run `save_session.py` and log in: [Module 2 SETUP.md](../5-%20module%202-%20Browser/2-%20SETUP.md#step-3--log-in-once) |
 
 **Exit codes** (for automation later): `0` = OK, `2` = a person needs to act (API access, token or Instagram login).
