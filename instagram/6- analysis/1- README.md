@@ -93,7 +93,16 @@ The Excel export shows the text as **"Text in images/video"** next to each capti
 
 Every run's log shows the coverage, e.g. `text_en: 312 rows — 140 original, 52 bank's own version, 120 translated, 0 waiting`.
 
-**A snapshot every run:** one row per piece **per run** (`run_id` = when the run started). `metadata` holds the piece's numbers at that run: likes, comment count, views, reposts, link, hashtags, @mentions, collaborators. For comments it holds the comment's likes and replies; for video pieces, the screenshot and the time in the video. Comparing runs shows how a post's numbers moved.
+**A snapshot every run:** one row per piece **per run** (`run_id` = when the run started). Comparing runs shows how a post's numbers moved. `metadata` uses the same fields on every row:
+
+| Row comes from | `metadata` fields |
+|---|---|
+| A bank's post or story (caption, image text, video scene, speech) | `link`, `kind`, `likes`, `comments`, `views`, `reposts` (at this run), **`files`** (the post's stored images/videos, relative to `8- data/`), hashtags, @mentions, collaborators, links, `collected_by` |
+| …one image, video frame or speech | plus **`file`** (that image, video or scene screenshot), and `at_s` (scene time) or `speech_language` |
+| A comment | `link` (the post), `kind: comment`, `likes`, `replies`, `reply_to` |
+| A post by others | `link`, `kind`, `likes`, `comments`, `found_via` |
+
+**To read it without SQL:** the Excel export (`7- export.py`) has two sheets, **Text (English)** and **Text (Arabic)**, with the latest run's rows and their metadata in plain columns: bank, link, piece, author, posted, text, written in, where the text came from, likes, comments, views, reposts, and a clickable image / video / screenshot.
 
 | Column | |
 |---|---|
@@ -103,7 +112,7 @@ Every run's log shows the coverage, e.g. `text_en: 312 rows — 140 original, 52
 | `original_language` | `en` / `ar` / `mixed` / `none` |
 | `text_origin`, `translation_model` | `original` / `bank_version` / `translated`, and by which model |
 | `posted_at_utc`, `collected_at_utc` | When it was posted (comments: written), and when it was fetched |
-| `metadata` | JSON snapshot of its numbers at this run |
+| `metadata` | JSON snapshot at this run: link, numbers, stored files (fields above) |
 | `source_hash` | Fingerprint of the original text |
 
 **Each text translated once:** the same text is **never translated twice**. Next run, an unchanged caption reuses its earlier translation, matched by `source_hash`. Only new or edited text goes to Haiku, and the bank's own bilingual texts need none. Haiku is also told to keep @handles, hashtags, links, amounts, dates and brand names as they are, and to treat the text only as content to translate.

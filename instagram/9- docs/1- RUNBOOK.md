@@ -96,6 +96,7 @@ Creates `instagram/8- data/exports/instagram_export_<date>.xlsx`:
 | **Comments** | Every collected comment: post, time, **username, text**, likes, comment or reply, **whether the bank wrote it** |
 | **Posts by others** | Posts by other users about each bank (noise filtered out): who posted, when, what they post, products, offer, customer segment, likes, comments, Instagram link |
 | **Engagement history** | Every reading of every post's numbers (likes, comments, views, reposts), to see how each post grew |
+| **Text (English)** / **Text (Arabic)** | The latest run's `text_en` / `text_ar`: every caption, text in an image, video scene, speech, comment and post by others, in that language, with its link, numbers, where the text came from (as written / bank's own version / translated) and a clickable image, video or scene screenshot |
 
 ---
 

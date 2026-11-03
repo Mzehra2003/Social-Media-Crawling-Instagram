@@ -1,7 +1,7 @@
 # =========================================================
 # EXPORT — collected Instagram data to Excel
 # =========================================================
-# One workbook with six sheets:
+# One workbook with eight sheets:
 #   Summary            — per bank: posts by type, stories, comments, bank replies, last run
 #   Posts              — one row per post / reel / carousel, with likes, comments, views, reposts,
 #                        the text read inside its images / video, its intel (campaign type,
@@ -10,6 +10,9 @@
 #   Comments           — every collected comment (username, text, likes, reply, bank's own)
 #   Engagement history — every reading of each post's numbers (how they grew over time)
 #   Posts by others    — posts by other users about a bank (noise filtered out when collected)
+#   Text (English) /   — every piece of text from the latest run (captions, text in images,
+#   Text (Arabic)        video scenes, speech, comments, posts by others) in that language, with
+#                        its link, numbers and stored image / video / screenshot
 # Times are shown in UAE time. Links and media folders are clickable.
 #
 # Usage (from the repo folder):
@@ -66,6 +69,61 @@ def media_folder_link(bank_id, shortcode):
     folder = os.path.join(config.MEDIA_DIR, bank_id, shortcode)
 
     return os.path.relpath(folder, EXPORT_DIR) if os.path.isdir(folder) else None
+
+
+PIECES = {"caption": "Caption", "image_text": "Text in image", "video_scene": "Video scene",
+          "video_speech": "Video speech", "comment": "Comment", "mention_caption": "Post by others"}
+
+LANGUAGES = {"en": "English", "ar": "Arabic", "mixed": "both", "none": "—"}
+
+ORIGINS = {"original": "as written", "bank_version": "bank's own version", "translated": "translated"}
+
+
+def text_sheet(ws, db, table, column, names, since):
+    """The latest run's snapshot of text_en / text_ar: one row per piece of text, with its
+    metadata (link, numbers, stored file) in plain columns instead of JSON."""
+
+    run = db.execute(f"SELECT MAX(run_id) FROM {table}").fetchone()[0]
+
+    rows = []
+
+    for r in db.execute(
+        f"""SELECT * FROM {table} WHERE run_id = ? AND (posted_at_utc >= ? OR posted_at_utc IS NULL)
+            ORDER BY bank_id, posted_at_utc DESC, post_id, source, item_ref""",
+        (run, since),
+    ):
+        meta = json.loads(r["metadata"] or "{}")
+
+        file = meta.get("file") or (meta.get("files") or [None])[0]   # this piece's file, or the post's first
+
+        rows.append([
+            (names.get(r["bank_id"], r["bank_id"]), None),
+            (meta.get("link"), meta.get("link")),
+            (PIECES.get(r["source"], r["source"]), None),
+            ("@" + r["author"] if r["author"] else "", None),
+            (uae_time(r["posted_at_utc"]), None),
+            (r[column], None),
+            (LANGUAGES.get(r["original_language"]), None),
+            (ORIGINS.get(r["text_origin"]) if r[column] is not None else "waiting for translation", None),
+            (meta.get("likes"), None),
+            (meta.get("comments"), None),
+            (meta.get("views"), None),
+            (meta.get("reposts"), None),
+            (file, os.path.relpath(os.path.join(config.DATA_DIR, file), EXPORT_DIR) if file else None),
+        ])
+
+    write_sheet(
+        ws,
+        ["Bank", "Instagram link", "Piece", "Written by", "Posted (UAE)", "Text", "Written in", "This text is",
+         "Likes", "Comments", "Views", "Reposts", "Image / video / screenshot"],
+        rows,
+        widths=[24, 40, 14, 20, 17, 90, 11, 20, 8, 10, 10, 9, 50],
+        wrap_columns={6},
+    )
+
+    ws.append([])
+
+    ws.append([f"Snapshot of the run started {uae_time(run):%Y-%m-%d %H:%M} UAE" if run else "No text tables yet"])
 
 
 def write_sheet(ws, headers, rows, widths, link_columns=(), wrap_columns=()):
@@ -376,6 +434,13 @@ def export(days=None):
         widths=[26, 24, 17, 90, 24, 50, 24, 8, 10, 14, 42],
         wrap_columns={4, 6},
     )
+
+    # -----------------------------------------------------
+    # TEXT IN ENGLISH / IN ARABIC (the latest run's snapshot of text_en / text_ar)
+    # -----------------------------------------------------
+    text_sheet(wb.create_sheet("Text (English)"), db, "text_en", "text_eng", names, since)
+
+    text_sheet(wb.create_sheet("Text (Arabic)"), db, "text_ar", "text_ar", names, since)
 
     # -----------------------------------------------------
     # SUMMARY (first sheet)

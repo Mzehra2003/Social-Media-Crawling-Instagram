@@ -127,23 +127,35 @@ def bank_versions(text):
 # =========================================================
 # PIECES OF TEXT FROM ONE RUN
 # =========================================================
-def post_metadata(post):
-    """Snapshot of a post at this run: its numbers, link and everything else collected about it."""
+def post_metadata(post, files):
+    """
+    Snapshot of a bank's post at this run, the same fields for every row that comes from it:
+      link, kind                          — where to see it
+      likes, comments, views, reposts     — its numbers at this run
+      files                               — its stored images/videos (relative to 8- data/)
+      hashtags, mentions, collaborators,  — everything else collected about it
+      links, shared posts…
+      collected_by                        — api / browser / both
+    Rows from one image, video frame or speech add: file (that image, video or screenshot),
+    and at_s (scenes) or speech_language (speech).
+    """
 
     meta = {
-        "kind": post["kind"],
         "link": None if post["kind"] == "story" else config.POST_URL.format(post["shortcode"]),
+        "kind": post["kind"],
         "likes": post["likes"],
         "comments": post["comments"],
         "views": post["views"],
         "reposts": post["reposts"],
-        "collected_by": post["sources"],
+        "files": files,
     }
 
     if post["expires_at_utc"]:
         meta["expires_at_utc"] = post["expires_at_utc"]
 
-    meta.update(json.loads(post["extras"] or "{}"))   # links, mentions, hashtags, collaborators…
+    meta.update(json.loads(post["extras"] or "{}"))   # hashtags, mentions, collaborators, links…
+
+    meta["collected_by"] = post["sources"]
 
     return meta
 
@@ -156,12 +168,22 @@ def pieces(db, since):
     posts = {r["shortcode"]: dict(r) for r in db.execute(
         "SELECT * FROM posts WHERE last_updated_utc >= ?", (since,))}
 
+    files = {}   # shortcode → its stored images/videos, in order
+
+    for m in db.execute("SELECT shortcode, local_path FROM media WHERE local_path IS NOT NULL ORDER BY shortcode, position"):
+        files.setdefault(m["shortcode"], []).append(m["local_path"])
+
     def from_post(post, source, item_ref, text, **extra_meta):
         return {"post_id": post["shortcode"], "bank_id": post["bank_id"], "source": source,
                 "item_ref": item_ref, "author": handles.get(post["bank_id"]), "is_bank": 1,
                 "text": text, "posted_at_utc": post["posted_at_utc"],
                 "collected_at_utc": post["last_updated_utc"],
-                "metadata": {**post_metadata(post), **extra_meta}}
+                "metadata": {**post_metadata(post, files.get(post["shortcode"], [])), **extra_meta}}
+
+    def file_of(m):
+        """The stored file of one image/video."""
+        post_files = files.get(m["shortcode"], [])
+        return post_files[m["position"]] if m["position"] < len(post_files) else None
 
     # ---- the bank's own posts and stories ----
     for post in posts.values():
@@ -177,19 +199,18 @@ def pieces(db, since):
 
         if m["media_type"] != "video":
             if m["text"]:
-                yield from_post(post, "image_text", str(m["position"]), m["text"], media_position=m["position"])
+                yield from_post(post, "image_text", str(m["position"]), m["text"], file=file_of(m))
             continue
 
         for scene in json.loads(m["scenes_json"] or "[]"):
             text = scene.get("description") or scene["text"]
             if text:
                 yield from_post(post, "video_scene", f"{m['position']}@{scene['at_s']}s", text,
-                                media_position=m["position"], at_s=scene["at_s"],
-                                screenshot=scene["screenshot"])
+                                file=scene["screenshot"], at_s=scene["at_s"])
 
         if m["speech"]:
             yield from_post(post, "video_speech", str(m["position"]), m["speech"],
-                            media_position=m["position"], speech_language=m["speech_language"])
+                            file=file_of(m), speech_language=m["speech_language"])
 
     # ---- comments (customers' and the bank's replies) ----
     for c in db.execute("SELECT * FROM comments WHERE collected_at_utc >= ?", (since,)):
@@ -201,8 +222,8 @@ def pieces(db, since):
                "item_ref": c["comment_id"], "author": c["username"], "is_bank": c["is_bank"],
                "text": c["text"], "posted_at_utc": c["created_at_utc"],
                "collected_at_utc": c["collected_at_utc"],
-               "metadata": {"likes": c["likes"], "replies": c["replies"], "reply_to": c["parent_id"],
-                            "post_link": config.POST_URL.format(c["shortcode"])}}
+               "metadata": {"link": config.POST_URL.format(c["shortcode"]), "kind": "comment",
+                            "likes": c["likes"], "replies": c["replies"], "reply_to": c["parent_id"]}}
 
     # ---- posts by other users about a bank ----
     for m in db.execute("SELECT * FROM mentions WHERE last_seen_utc >= ?", (since,)):
@@ -213,7 +234,7 @@ def pieces(db, since):
         yield {"post_id": m["shortcode"], "bank_id": m["bank_id"], "source": "mention_caption",
                "item_ref": "", "author": m["author"], "is_bank": 0, "text": m["caption"],
                "posted_at_utc": m["posted_at_utc"], "collected_at_utc": m["last_seen_utc"],
-               "metadata": {"kind": m["kind"], "link": config.POST_URL.format(m["shortcode"]),
+               "metadata": {"link": config.POST_URL.format(m["shortcode"]), "kind": m["kind"],
                             "likes": m["likes"], "comments": m["comments"], "found_via": m["found_via"]}}
 
 
@@ -693,9 +714,7 @@ class TextTables:
 
         for r in picked:
 
-            meta = json.loads(r["metadata"] or "{}")
-
-            link = meta.get("link") or meta.get("post_link")
+            link = json.loads(r["metadata"] or "{}").get("link")
 
             translated_into = "English" if r["en_origin"] == "translated" else "Arabic"
 

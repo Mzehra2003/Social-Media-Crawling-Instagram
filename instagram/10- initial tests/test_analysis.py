@@ -299,6 +299,12 @@ check("without a key: original text kept, the other language waits (NULL)",
       and ar[("comment", "c1")]["text_ar"] == "كم الرسوم؟" and en[("comment", "c1")]["text_eng"] is None)
 meta = json.loads(en[("caption", "")]["metadata"])
 check("metadata: a snapshot of the post's numbers and link", meta["likes"] == 120 and meta["link"].endswith("/p/P1/"))
+scene_meta = json.loads(en[("video_scene", "1@3.0s")]["metadata"])
+check("metadata: the post's stored files on every row; a scene row names its screenshot, an image row its image",
+      meta["files"] == [os.path.join("media", "img.jpg"), os.path.join("media", "v.mp4")]
+      and scene_meta["file"].endswith("1_3.0s.jpg") and scene_meta["at_s"] == 3.0
+      and json.loads(en[("image_text", "0")]["metadata"])["file"] == os.path.join("media", "img.jpg")
+      and json.loads(en[("comment", "c1")]["metadata"])["link"].endswith("/p/P1/"))
 check("who wrote it: the bank, a customer, someone else",
       en[("caption", "")]["is_bank"] == 1 and en[("comment", "c1")]["is_bank"] == 0
       and en[("comment", "c2")]["is_bank"] == 1 and en[("mention_caption", "")]["author"] == "ali")
