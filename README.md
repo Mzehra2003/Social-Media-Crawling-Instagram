@@ -46,7 +46,7 @@ Almost everything runs **locally, on this computer**. The one exception is trans
 | Privacy | ✅ Personal numbers (IBANs, Emirates IDs, phone, card, account) masked before anything is stored in the text tables or sent to the LLM |
 | LLM tracking | ✅ Every call logged with a unique ID, input, output, model and cost |
 | Quality | ✅ Checked on every run against hand-checked examples (41/41); every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
-| Data | 404 posts, 34 stories, 708 media files (~1.6 GB), 309 comments, 331 posts by others. Kept locally, never in the repo. |
+| Data | 465 posts, 72 stories, 852 media files, 637 comments, 562 posts by others, and 2,228 pieces of text in each of the English and Arabic tables for the latest run. Kept locally, never in the repo. |
 | Running | One command, `python "instagram/3- main.py"`; `--schedule` makes it run by itself every day on any machine (one run at a time, a backup after each run, alerts to the team) |
 
 ## Getting started

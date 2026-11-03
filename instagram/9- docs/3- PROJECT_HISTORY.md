@@ -83,6 +83,14 @@ An audit of the database showed that most tables were already protected by uniqu
 - **A data check after every run** (`pipeline/integrity.py`): no duplicate keys, no loose rows.
 - The existing data follows the same rules, and the data check reports no problems. Full method: [5- DEDUPLICATION.md](5-%20DEDUPLICATION.md).
 
+### 2026-11-03 — Full run on live data; LLM tracking, privacy and the daily run
+- **Metadata on every text row:** link, numbers at that run, and the post's stored image and video files; a row from one image, scene or speech names that file.
+- **One file to open:** `8- data/instagram_data.xlsx`, written at the end of every run, with the sheets **Text (English)**, **Text (Arabic)** and **LLM calls**.
+- **LLM call log:** table `llm_calls`, one row per call, with a unique ID, input, output, model, tokens and cost.
+- **Privacy:** personal numbers masked before text is stored in the text tables or sent to the LLM (`pipeline/privacy.py`).
+- **Running by itself:** `3- main.py --schedule` registers the daily run with the operating system's scheduler; one run at a time, a database backup after every run, log retention and alerts to the team.
+- **Live run** with the browser collector (Meta's API refused the app's access on this date, and the browser covered all 5 banks): 465 posts and 72 stories in total, 2,228 pieces of text in both tables, 36 personal numbers masked, 1,951 LLM calls at $0.64, and the data check reported no problems. At the end of the run, 2 pieces were waiting for English and 18 for Arabic; they are retried automatically.
+
 ---
 
 ## Key decisions
