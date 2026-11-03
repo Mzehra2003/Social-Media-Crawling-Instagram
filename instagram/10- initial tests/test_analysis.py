@@ -258,6 +258,7 @@ check("translation follows the banking glossary in 2- label_rules.yaml",
 
 class FakeHaiku:
     translations = descriptions = 0
+    calls = []
 
     def translate(self, text):
         FakeHaiku.translations += 1
@@ -344,6 +345,132 @@ sheet = load_workbook(tt.TextTables(store).review_sheet()).active
 check("review sheet: each translated text once, Arabic and English side by side, IDs as text, a verdict column",
       sheet.max_row - 1 == 7 and sheet["H1"].value == "Arabic" and sheet["I1"].value == "English"
       and sheet["J1"].value.startswith("Correct?") and sheet["A2"].number_format == "@")
+
+# ---------------------------------------------------------
+# PRIVACY — personal numbers masked before anything is stored or sent
+# ---------------------------------------------------------
+from pipeline import integrity, privacy  # noqa: E402
+
+for raw_text, expected in {
+    "my card 4111 1111 1111 1111 was blocked": "my card [masked card] was blocked",
+    "IBAN AE070331234567890123456 please check": "IBAN [masked iban] please check",
+    "Emirates ID 784-1990-1234567-1": "Emirates ID [masked emirates_id]",
+    "call me on 050 123 4567": "call me on [masked phone]",
+    "اتصلوا على ٠٥٠١٢٣٤٥٦٧": "اتصلوا على [masked phone]",
+    "account 0123456789012 frozen": "account [masked account] frozen",
+}.items():
+    check(f"privacy: {expected}", privacy.mask(raw_text) == (expected, 1))
+kept = "Win AED 200,000 by 3 November 2026 https://www.instagram.com/p/4016952195635022113/"
+check("privacy: links, amounts and dates are kept", privacy.mask(kept) == (kept, 0))
+check("privacy: a mask placeholder isn't counted as English words",
+      tt.language("اتصلوا علينا اليوم للحصول على البطاقة [masked phone]") == "ar")
+
+mask_store = Store(os.path.join(TMP, "mask.db"))
+mask_store.upsert({"shortcode": "M2", "bank_id": "adcb", "kind": "image", "source": "api", "posted_at_utc": now,
+                   "caption": "Call 050 123 4567 today for the new card", "media": []})
+sent = []
+
+
+class SendingHaiku(FakeHaiku):
+    def translate(self, text):
+        sent.append(text)
+        return super().translate(text)
+
+
+run_3 = "2020-01-01T00:00:00+00:00"
+tt.TextTables(mask_store, SendingHaiku()).run(run_3)
+row = mask_store.db.execute("SELECT * FROM text_en WHERE post_id = 'M2'").fetchone()
+check("privacy: masked in the text table, with the count", row["text_eng"] == "Call [masked phone] today for the new card"
+      and row["masked_items"] == 1)
+check("privacy: masked in what goes to the LLM", sent == ["Call [masked phone] today for the new card"])
+check("privacy: the collected data keeps the original",
+      "050 123 4567" in mask_store.db.execute("SELECT caption FROM posts WHERE shortcode = 'M2'").fetchone()[0])
+
+
+# ---------------------------------------------------------
+# LLM CALL LOG — one row per call: unique ID, input, output, model, tokens, cost
+# ---------------------------------------------------------
+import anthropic  # noqa: E402
+import httpx  # noqa: E402
+
+
+class FakeReply:
+    def __init__(self, text, stop_reason="end_turn"):
+        self.content = [type("Block", (), {"type": "text", "text": text})()]
+        self.stop_reason = stop_reason
+        self.usage = type("Usage", (), {"input_tokens": 1000, "output_tokens": 500})()
+
+
+class FakeClient:
+    def __init__(self, replies):
+        self.replies, self.requests = list(replies), []
+        self.messages = self
+
+    def create(self, **request):
+        self.requests.append(request)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def real_haiku(replies):
+    haiku = tt.Haiku.__new__(tt.Haiku)
+    haiku.errors, haiku.client, haiku.translate_prompt, haiku.calls = anthropic, FakeClient(replies), "prompt", []
+    return haiku
+
+
+GOOD = json.dumps({"english": "Call [masked phone] for the card", "arabic": "اتصل على [masked phone] للحصول على البطاقة"})
+haiku = real_haiku([FakeReply(GOOD)])
+result = haiku.translate("Call 050 123 4567 for the card")
+call = haiku.calls[0]
+check("LLM log: the API receives masked text", haiku.client.requests[0]["messages"][0]["content"]
+      == "Call [masked phone] for the card" and result[0] == "Call [masked phone] for the card")
+check("LLM log: unique ID, input, output, model, tokens, status",
+      len(call["call_id"]) == 32 and call["input"] == "Call [masked phone] for the card" and call["output"] == GOOD
+      and call["model"] == config.HAIKU_MODEL and call["purpose"] == "translation"
+      and (call["input_tokens"], call["output_tokens"]) == (1000, 500) and call["status"] == "ok")
+check("LLM log: cost from the tokens and the model's prices", abs(call["cost_usd"] - 0.00035) < 1e-9)
+
+haiku = real_haiku([FakeReply(json.dumps({"english": "Apply for the new card today", "arabic": "Apply for the new card today"}))] * 2)
+check("LLM log: a rejected translation isn't used; each try is its own row, with the reason",
+      haiku.translate("Apply for the new card today please") is None and len(haiku.calls) == 2
+      and haiku.calls[0]["call_id"] != haiku.calls[1]["call_id"] and haiku.calls[0]["status"].startswith("rejected"))
+
+haiku = real_haiku([anthropic.APIConnectionError(request=httpx.Request("POST", "http://x"))] * 2)
+check("LLM log: a failed call is logged too", haiku.translate("Apply today") is None
+      and haiku.calls[0]["status"].startswith("failed") and haiku.calls[0]["cost_usd"] is None)
+
+cv2.imwrite(os.path.join(TMP, "shot.jpg"), np.zeros((20, 20, 3), np.uint8))
+haiku = real_haiku([FakeReply("A card ad. Text on screen: 050 123 4567")])
+check("LLM log: a scene description is masked, and logged by its image file",
+      haiku.describe("shot.jpg", "ADCB") == "A card ad. Text on screen: [masked phone]"
+      and haiku.calls[0]["input"] == "[image: shot.jpg]" and haiku.calls[0]["purpose"] == "scene_description"
+      and "[masked phone]" in haiku.calls[0]["output"])
+
+log_store = Store(os.path.join(TMP, "log.db"))
+log_store.upsert({"shortcode": "L1", "bank_id": "adcb", "kind": "image", "source": "api", "posted_at_utc": now,
+                  "caption": "Apply for the new card today", "media": []})
+haiku = real_haiku([FakeReply(json.dumps({"english": "Apply for the new card today", "arabic": "قدّم على البطاقة الجديدة اليوم"}))])
+tt.TextTables(log_store, haiku).run("2020-01-01T00:00:00+00:00")
+rows = log_store.db.execute("SELECT * FROM llm_calls").fetchall()
+check("LLM log: saved in the llm_calls table, nothing left waiting",
+      len(rows) == 1 and rows[0]["cost_usd"] > 0 and haiku.calls == [])
+check("LLM log: the data check covers it", "llm_calls" in integrity.UNIQUE_KEYS and integrity.problems(log_store.db) == [])
+
+config.LLM_BATCH = 1
+stop_store = Store(os.path.join(TMP, "stop.db"))
+for code in ("S1", "S2"):
+    stop_store.upsert({"shortcode": code, "bank_id": "adcb", "kind": "image", "source": "api", "posted_at_utc": now,
+                       "caption": f"Apply for the new {code} card today", "media": []})
+reply = json.dumps({"english": "Apply for the new card today", "arabic": "قدّم على البطاقة الجديدة اليوم"})
+denied = anthropic.AuthenticationError("refused", response=httpx.Response(401, request=httpx.Request("POST", "http://x")), body=None)
+haiku = real_haiku([FakeReply(reply), denied])
+tt.TextTables(stop_store, haiku).run("2020-01-01T00:00:00+00:00")
+check("a run that stops part-way keeps every translation and log row already done",
+      stop_store.db.execute("SELECT COUNT(*) FROM text_ar WHERE text_origin = 'translated'").fetchone()[0] == 1
+      and stop_store.db.execute("SELECT COUNT(*) FROM llm_calls").fetchone()[0] == 2)
+config.LLM_BATCH = 50
 
 
 # =========================================================

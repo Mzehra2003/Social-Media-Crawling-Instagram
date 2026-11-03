@@ -593,6 +593,28 @@ config.ALERT_WEBHOOK_URL = "http://127.0.0.1:9/unreachable"
 unattended.alert(["something"])                                 # unreachable: reported, never raised
 check("alert: no address set or unreachable → the run carries on", True)
 
+# ---------------------------------------------------------
+# THE DAILY RUN — what would be registered (nothing is registered by the tests)
+# ---------------------------------------------------------
+config.RUN_TIME_UAE = "09:00"
+script = unattended.windows_task_script(r"C:\\py\\python.exe", r"C:\\repo's\\3- main.py", r"C:\\repo's", 9, 5)
+check("schedule, Windows: daily at the set time, catches up if the machine was off, wakes it, never runs twice",
+      "-Daily -At 09:05" in script and "-StartWhenAvailable" in script and "-WakeToRun" in script
+      and "-MultipleInstances IgnoreNew" in script and "repo''s" in script)
+line = unattended.cron_line("/usr/bin/python3", "/opt/repo/instagram/3- main.py", "/opt/repo", 5, 0)
+check("schedule, Linux / Mac: daily at the set time", line.startswith("0 5 * * * cd ") and unattended.CRON_TAG in line)
+other = "15 3 * * * /usr/bin/other-job"
+check("schedule: other cron jobs are kept, ours is replaced, not repeated",
+      unattended.crontab_with(f"{other}\n{line}\n", line) == f"{other}\n{line}\n"
+      and unattended.crontab_with(f"{other}\n{line}\n") == f"{other}\n")
+hour, minute = unattended.local_run_time()
+expected = datetime.now(config.UAE).replace(hour=9, minute=0).astimezone()
+check("schedule: the UAE time is converted to the machine's clock", (hour, minute) == (expected.hour, expected.minute))
+config.BROWSER_PROFILE_DIR = os.path.join(TMP, "no-login-yet")
+must_fix, _ = unattended.setup_problems()
+check("schedule: a machine with no Instagram login is told what to do, and isn't scheduled",
+      any("save_session.py" in p for p in must_fix) and unattended.install_schedule() == 1)
+
 
 print("\nALL TESTS PASSED" if not check.failed else "\nSOME TESTS FAILED")
 sys.exit(1 if check.failed else 0)

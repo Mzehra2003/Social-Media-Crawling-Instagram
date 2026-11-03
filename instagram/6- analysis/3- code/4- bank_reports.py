@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 import config  # noqa: E402
 from pipeline.logs import setup_logging  # noqa: E402
+from pipeline.privacy import masked  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
 
@@ -36,8 +37,8 @@ def as_list(value):
 
 
 def snippet(text, length):
-    """First part of a caption or comment, on one line."""
-    return " ".join((text or "").split())[:length]
+    """First part of a caption or comment, on one line, personal numbers masked."""
+    return " ".join(masked(text or "").split())[:length]
 
 
 def uae_date(iso):
@@ -77,7 +78,7 @@ def gather(db, bank, since):
 
     for r in originals:
         for o in as_list(r["offers"]):
-            offers.append({"text": o, "kind": r["kind"], "date": uae_date(r["posted_at_utc"]),
+            offers.append({"text": masked(o), "kind": r["kind"], "date": uae_date(r["posted_at_utc"]),
                            "valid_until": ", ".join(as_list(r["valid_until"])),
                            "url": None if r["kind"] == "story" else config.POST_URL.format(r["shortcode"])})
 

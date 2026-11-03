@@ -5,7 +5,8 @@ The prototype is complete: one command (`python "instagram/3- main.py"`) runs th
 **Already in place, in the code:**
 - every record stored exactly once, with a data check after every run ([5- DEDUPLICATION.md](5-%20DEDUPLICATION.md));
 - hard rules, so no file, Meta error or translation can stop a run or store wrong data;
-- **one run at a time** (a run lock), so it is safe to start on a schedule;
+- **the daily run, registered with one command** (`--schedule`), with one run at a time (a run lock);
+- **personal numbers masked** before text is stored in the text tables or sent to the LLM, and **every LLM call logged** with a unique ID, input, output, model and cost;
 - a **database backup after every run** (the newest 14 kept, in `8- data/backups/`) and **logs older than 90 days removed**;
 - an **alert to the team** when a run needs attention, sent as soon as a webhook address is set (2.3);
 - **exact package versions** in `requirements.txt`, and offline tests for every rule.
@@ -23,7 +24,7 @@ Production can't start without these.
 | 1.1 | **Company-owned Meta setup:** business portfolio, Facebook Page, Instagram Business account, Meta app, and a **system-user token** (it doesn't expire) | Meta's API currently refuses the prototype's app. Production accounts and tokens should belong to the organisation, not to an individual. | [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md) |
 | 1.2 | **A company-owned Instagram account for the browser**, separate from the Meta setup | Removes a single point of failure between the two collectors | [Module 2 SETUP.md](../5-%20module%202-%20Browser/2-%20SETUP.md), [KNOWN_LIMITATIONS.md § 8](2-%20KNOWN_LIMITATIONS.md#8-prototype-setup) |
 | 1.3 | **A company Anthropic API key** (Anthropic Console, the organisation's account) | Translation and video scene descriptions | [6- analysis/2- SETUP.md](../6-%20analysis/2-%20SETUP.md) |
-| 1.4 | **Legal and data-protection review:** browser collection under Instagram's terms; commenters' usernames (`comments.username`, `mentions.author`) under the UAE data protection law: keep, anonymise or drop, and for how long | Module 2 is needed for stories, comment text, reposts and withheld videos; usernames are personal data | [KNOWN_LIMITATIONS.md § 3–4](2-%20KNOWN_LIMITATIONS.md#3-browser-risks) |
+| 1.4 | **Legal and data-protection review:** browser collection under Instagram's terms; commenters' usernames (`comments.username`, `mentions.author`) under the UAE data protection law: keep, anonymise or drop, and for how long; sending text and video screenshots to an external LLM | Module 2 is needed for stories, comment text, reposts and withheld videos; usernames are personal data, and masking covers numbers in text only | [KNOWN_LIMITATIONS.md § 3–4](2-%20KNOWN_LIMITATIONS.md#3-browser-risks) |
 | 1.5 | **Translation model:** an Arabic speaker marks the review sheet (`2- text_tables.py --review`); the marks decide whether Claude Haiku stays | Haiku is the first attempt | [6- analysis/1- README.md](../6-%20analysis/1-%20README.md), `config.py` → `HAIKU_MODEL` |
 | 1.6 | *Optional:* **Meta app review for "Instagram Public Content Access"** | Lets the API search hashtags, so posts by others can come from the API as well as the browser | [KNOWN_LIMITATIONS.md § 5](2-%20KNOWN_LIMITATIONS.md#5-posts-by-others) |
 
@@ -33,8 +34,8 @@ Done once, on the machine that will run it.
 
 | # | What | How |
 |---|---|---|
-| 2.1 | **An always-on machine** (Windows or Linux server, or a VM) | Python 3.12; `pip install -r instagram/requirements.txt`; `playwright install chromium`; the one-time model download ([6- analysis/2- SETUP.md](../6-%20analysis/2-%20SETUP.md)); `instagram/.env` with the company's keys (1.1–1.3); the one-time Instagram login with `save_session.py` on that machine. On a server without a screen, set `HEADLESS = True` in `config.py` and test one run first. |
-| 2.2 | **Run twice a day, 09:00 and 21:00 UAE**, so no story (24 h) is missed | With the operating system's own scheduler, running the one command. Two runs never overlap (the run lock).<br>**Windows** (Task Scheduler), once per time:<br>`schtasks /Create /TN "Instagram crawler 09-00" /SC DAILY /ST 09:00 /TR "\"<python.exe>\" \"<repo>\instagram\3- main.py\""`<br>**Linux** (cron, machine set to UAE time):<br>`0 9,21 * * * cd <repo> && python3 "instagram/3- main.py" >> "instagram/8- data/logs/cron.log" 2>&1` |
+| 2.1 | **An always-on machine** (Windows or Linux server, or a VM) | Python 3.12; `pip install -r instagram/requirements.txt`; `playwright install chromium`; the one-time model download ([6- analysis/2- SETUP.md](../6-%20analysis/2-%20SETUP.md)); `instagram/.env` from `.env.example`, with the company's keys (1.1–1.3); the one-time Instagram login with `save_session.py` on that machine. On a server without a screen, set `HEADLESS = True` in `config.py` and test one run first. |
+| 2.2 | **Register the daily run** | `python "instagram/3- main.py" --schedule`, once. It checks the machine is ready, then registers the run at `RUN_TIME_UAE` with the operating system's scheduler. Details, and running twice a day: [RUNBOOK § The daily run](1-%20RUNBOOK.md#the-daily-run). |
 | 2.3 | **Alerts:** where the team should be told when a run needs attention | Create an incoming webhook in the team's Teams channel (or Slack), and add it to `instagram/.env` as `ALERT_WEBHOOK_URL=…`. Messages are sent only when something needs attention. |
 | 2.4 | **Automatic tests** on every code change, on the company's code platform (GitHub Actions, Azure DevOps…) | Install `requirements.txt`, then run the three files in `10- initial tests/`; each must print `ALL TESTS PASSED` |
 | 2.5 | **Storage:** `instagram/8- data/` on backed-up storage | It holds the database, its backups and the media (about 1–2 GB a week for 5 banks) |

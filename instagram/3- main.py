@@ -34,6 +34,8 @@
 #
 # Usage (from the repo folder):
 #   python "instagram/3- main.py"
+#   python "instagram/3- main.py" --schedule                    # run by itself every day on this
+#                                                               # machine (--unschedule removes it)
 #   python "instagram/3- main.py" --simulate-api-failure adcb   # test: API "fails" for
 #                                                          # one bank → browser covers it
 # =========================================================
@@ -192,7 +194,18 @@ def main():
     parser.add_argument("--simulate-api-failure", metavar="BANK_ID",
                         help="TEST ONLY: make the API fail for this bank, to check the browser takes over")
 
+    parser.add_argument("--schedule", action="store_true",
+                        help=f"register the daily run on this machine ({config.RUN_TIME_UAE} UAE), and exit")
+
+    parser.add_argument("--unschedule", action="store_true", help="remove the daily run from this machine, and exit")
+
     args = parser.parse_args()
+
+    if args.schedule:
+        sys.exit(unattended.install_schedule())
+
+    if args.unschedule:
+        sys.exit(unattended.remove_schedule())
 
     if args.simulate_api_failure and args.simulate_api_failure not in config.BANKS_BY_ID:
         parser.error(f"unknown bank id '{args.simulate_api_failure}' — see 1- collection_rules.yaml")

@@ -10,7 +10,7 @@ From the repo root:
 ```
 python "instagram/3- main.py"
 ```
-**Run it at least once a day.** Stories disappear 24 hours after posting, so runs more than 24 hours apart can miss stories. Twice a day is safest. (To run it on a schedule, see [PRODUCTION_ROADMAP.md § 2](4-%20PRODUCTION_ROADMAP.md#2-set-up-on-the-production-machine-it).)
+**Run it at least once a day.** Stories disappear 24 hours after posting, so runs more than 24 hours apart can miss stories. Twice a day is safest. To make it run by itself, see [The daily run](#the-daily-run).
 
 ### What happens
 ```mermaid
@@ -40,7 +40,7 @@ flowchart TD
 - Collection takes **about 5–20 minutes**, depending on how many comments are due.
 
 After the summary come the four analysis steps (`6- analysis/3- code/`, in file order):
-1. **Images and videos:** text inside new images; new videos broken into scenes and their speech transcribed. About 1 to 1½ minutes per new video, so **5–8 minutes on a normal day** (skipped if EasyOCR isn't installed).
+1. **Images and videos:** text inside new images; new videos broken into scenes and their speech transcribed. About 4–13 minutes per new video on a laptop, so **about 30–60 minutes on a normal day** (skipped if EasyOCR isn't installed).
 2. **English + Arabic text tables:** this run's text in `text_en` and `text_ar`; Claude Haiku translates (skipped without `ANTHROPIC_API_KEY` in `instagram/.env`).
 3. **Intel** and **comment insights** rebuilt for every post (seconds).
 4. **Per-bank reports** (seconds).
@@ -74,6 +74,19 @@ Needs attention:
 | `python "instagram/5- module 2- Browser/3- code/ig_browser.py" --stories adcb` | Force a stories collection |
 | `python "instagram/5- module 2- Browser/3- code/ig_browser.py" --mentions adcb` | Force a search for posts by others |
 | `python "instagram/5- module 2- Browser/3- code/ig_browser.py" --no-download` | Skip media downloads |
+---
+
+## The daily run
+Once, on the machine that will run it:
+```
+python "instagram/3- main.py" --schedule     # registers it with the operating system (--unschedule removes it)
+```
+- It first checks the machine is ready and says exactly what is missing (packages, the Instagram login, keys).
+- It uses Windows Task Scheduler, or cron on Linux and Mac, at `RUN_TIME_UAE` in `config.py` (09:00 UAE by default; the time is converted to the machine's clock).
+- On Windows, a run missed because the machine was off starts as soon as it's back on, and the machine wakes for the run. A cron run that is missed waits for the next day.
+- **The machine must be on, with its user logged in**, because the browser opens a window. On a server with no screen, set `HEADLESS = True` in `config.py` and test one run first.
+- Instagram stories last 24 hours. Runs exactly 24 hours apart can miss a story posted just after the browser visited that bank, if the next visit comes a few minutes later than the day before. To rule that out, schedule a second run from Task Scheduler or cron 12 hours later; the run lock keeps them from overlapping.
+
 ---
 
 ## Reviewing the data

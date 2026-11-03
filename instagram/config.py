@@ -101,6 +101,8 @@ NEEDS_HUMAN_EXIT_CODE = 2          # a collector exits with this when a person m
 # =========================================================
 # RUNNING UNATTENDED (scheduled runs)
 # =========================================================
+RUN_TIME_UAE = "09:00"             # the daily run, set up once with: 3- main.py --schedule
+
 RUN_LOCK_HOURS = 12                # a run lock older than this belongs to a run that died, and is taken over
 
 BACKUPS_KEPT = 14                  # database copies kept in 8- data/backups/ (one per run, newest kept)
@@ -218,6 +220,12 @@ HAIKU_MODEL = "claude-haiku-5-5"   # first attempt: Claude Haiku translates Arab
                                    # and describes video scenes
 
 HAIKU_PARALLEL_CALLS = 4           # requests sent at the same time
+
+LLM_BATCH = 50                     # results saved after every this many requests (a stopped run keeps them)
+
+# US dollars per million tokens (input, output), for the cost column of llm_calls.
+# A model not listed here is logged with an empty cost.
+LLM_PRICES = {"claude-haiku-5-5": (0.10, 0.50)}
 
 REVIEWS_DIR = os.path.join(DATA_DIR, "reviews")   # translation review sheets for an Arabic speaker
 

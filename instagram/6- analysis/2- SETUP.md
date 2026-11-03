@@ -14,7 +14,7 @@ Needed only for the English + Arabic text tables: Claude Haiku translates every 
 
 1. In the **Anthropic Console** (console.anthropic.com), use the organisation's account.
 2. **API Keys** → **Create Key** → copy it (it's shown only once).
-3. Add it to `instagram/.env` (never committed):
+3. Copy `instagram/.env.example` to `instagram/.env` (never committed) and add it there:
    ```
    ANTHROPIC_API_KEY=sk-ant-...
    ```

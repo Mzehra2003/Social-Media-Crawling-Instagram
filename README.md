@@ -43,13 +43,15 @@ Almost everything runs **locally, on this computer**. The one exception is trans
 |---|---|
 | Collection | ✅ Both collectors running together on all 5 banks |
 | Analysis | ✅ Text in images, videos broken into scenes + speech-to-text, English + Arabic text tables, intel per post, comment insights, posts by others, per-bank reports |
+| Privacy | ✅ Personal numbers (IBANs, Emirates IDs, phone, card, account) masked before anything is stored in the text tables or sent to the LLM |
+| LLM tracking | ✅ Every call logged with a unique ID, input, output, model and cost |
 | Quality | ✅ Checked on every run against hand-checked examples (41/41); every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
 | Data | 404 posts, 34 stories, 708 media files (~1.6 GB), 309 comments, 331 posts by others. Kept locally, never in the repo. |
-| Running | One command: `python "instagram/3- main.py"`; safe to run on a schedule (one run at a time, a backup after each run, alerts to the team): [roadmap § 2](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md#2-set-up-on-the-production-machine-it) |
+| Running | One command, `python "instagram/3- main.py"`; `--schedule` makes it run by itself every day on any machine (one run at a time, a backup after each run, alerts to the team) |
 
 ## Getting started
 
-Setup takes about an hour, once: install, then connect the API, the browser login and (for translation) an Anthropic key. Step by step: **[instagram/0- README.md → Quick start](instagram/0-%20README.md#quick-start-setup-order)**.
+Setup takes about an hour, once: install, fill in the keys, log in to the browser once, and register the daily run. After that it runs by itself. Step by step: **[instagram/0- README.md → Quick start](instagram/0-%20README.md#quick-start-setup-order)**.
 
 ## Documentation
 

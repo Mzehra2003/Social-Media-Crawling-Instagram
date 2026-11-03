@@ -22,6 +22,7 @@ UNIQUE_KEYS = {
     "mention_insights": "shortcode, bank_id",
     "text_en": "run_id, post_id, bank_id, source, item_ref",
     "text_ar": "run_id, post_id, bank_id, source, item_ref",
+    "llm_calls": "call_id",
 }
 
 # rows that should never exist: each query counts them

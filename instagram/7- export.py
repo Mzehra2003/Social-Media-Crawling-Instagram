@@ -1,7 +1,7 @@
 # =========================================================
 # EXPORT — collected Instagram data to Excel
 # =========================================================
-# One workbook with eight sheets:
+# One workbook with nine sheets:
 #   Summary            — per bank: posts by type, stories, comments, bank replies, last run
 #   Posts              — one row per post / reel / carousel, with likes, comments, views, reposts,
 #                        the text read inside its images / video, its intel (campaign type,
@@ -13,6 +13,7 @@
 #   Text (English) /   — every piece of text from the latest run (captions, text in images,
 #   Text (Arabic)        video scenes, speech, comments, posts by others) in that language, with
 #                        its link, numbers and stored image / video / screenshot
+#   LLM calls          — every call to the LLM: unique ID, input, output, model, tokens, cost
 # Saved as 8- data/instagram_data.xlsx (the same file every time, so it's always
 # the latest); 3- main.py writes it at the end of every run.
 # Times are shown in UAE time. Links, images, videos and media folders are clickable.
@@ -35,6 +36,7 @@ from openpyxl.utils import get_column_letter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config  # noqa: E402
+from pipeline.privacy import masked  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
 
@@ -213,7 +215,7 @@ def export(days=None):
 
     def il(row, key, sep=", "):
         """A list field of the intel row, as text."""
-        return sep.join(json.loads(row[key])) if row and row[key] else ""
+        return masked(sep.join(json.loads(row[key]))) if row and row[key] else ""
 
     def topics(row):
         """Products customers bring up in a post's comments, e.g. "card (3), app (1)"."""
@@ -247,8 +249,8 @@ def export(days=None):
             (names.get(p["bank_id"], p["bank_id"]), None),
             (uae_time(p["posted_at_utc"]), None),
             (p["kind"], None),
-            (p["caption"], None),
-            (media_text.get(p["shortcode"], ""), None),
+            (masked(p["caption"]), None),
+            (masked(media_text.get(p["shortcode"], "")), None),
             ((intel.get(p["shortcode"]) or {}) and intel[p["shortcode"]]["campaign_type"], None),
             (il(intel.get(p["shortcode"]), "products"), None),
             (il(intel.get(p["shortcode"]), "offers", "\n"), None),
@@ -309,7 +311,7 @@ def export(days=None):
             (uae_time(s["posted_at_utc"]), None),
             (uae_time(s["expires_at_utc"]), None),
             (s["media_types"] or "", None),
-            (media_text.get(s["shortcode"], ""), None),
+            (masked(media_text.get(s["shortcode"], "")), None),
             ((intel.get(s["shortcode"]) or {}) and intel[s["shortcode"]]["campaign_type"], None),
             (il(intel.get(s["shortcode"]), "offers", "\n"), None),
             (il(intel.get(s["shortcode"]), "valid_until"), None),
@@ -349,7 +351,7 @@ def export(days=None):
             (url, url),
             (uae_time(c["created_at_utc"]), None),
             (c["username"], None),
-            (c["text"], None),
+            (masked(c["text"]), None),
             (c["likes"], None),
             ("reply" if c["parent_id"] else "comment", None),
             ("BANK" if c["is_bank"] else "", None),
@@ -416,9 +418,9 @@ def export(days=None):
             (names.get(m["bank_id"], m["bank_id"]), None),
             ("@" + (m["author"] or ""), None),
             (uae_time(m["posted_at_utc"]), None),
-            (m["caption"], None),
+            (masked(m["caption"]), None),
             (", ".join(json.loads(m["products"])), None),
-            ("\n".join(json.loads(m["offers"])), None),
+            (masked("\n".join(json.loads(m["offers"]))), None),
             (", ".join(json.loads(m["segments"])), None),
             (m["likes"], None),
             (m["comments"], None),
@@ -442,6 +444,33 @@ def export(days=None):
     text_sheet(wb.create_sheet("Text (English)", 0), db, "text_en", "text_eng", names, since)
 
     text_sheet(wb.create_sheet("Text (Arabic)", 1), db, "text_ar", "text_ar", names, since)
+
+    # -----------------------------------------------------
+    # LLM CALLS (every call: unique ID, input, output, model, cost)
+    # -----------------------------------------------------
+    ws = wb.create_sheet("LLM calls")
+
+    rows = []
+
+    for c in db.execute("SELECT * FROM llm_calls ORDER BY called_at_utc DESC"):
+        rows.append([(c["call_id"], None), (uae_time(c["called_at_utc"]), None), (c["purpose"], None), (c["model"], None),
+                     (c["input"], None), (c["output"], None), (c["input_tokens"], None), (c["output_tokens"], None),
+                     (c["cost_usd"], None), (c["status"], None)])
+
+    write_sheet(
+        ws,
+        ["Call ID", "Called (UAE)", "Purpose", "Model", "Input", "Output", "Input tokens", "Output tokens",
+         "Cost (USD)", "Status"],
+        rows,
+        widths=[34, 17, 18, 18, 70, 70, 8, 8, 10, 24],
+        wrap_columns={5, 6},
+    )
+
+    total = db.execute("SELECT COUNT(*), COALESCE(SUM(cost_usd), 0) FROM llm_calls").fetchone()
+
+    ws.append([])
+
+    ws.append([f"{total[0]} calls, ${total[1]:.4f} in total"])
 
     # -----------------------------------------------------
     # SUMMARY (first sheet)
@@ -497,7 +526,9 @@ def export(days=None):
                  "Text (English) / Text (Arabic): every caption, text in an image, video scene, speech, comment and post "
                  "by others — with its link, likes, comments, views, reposts and its image / video / screenshot (click to open)",
                  "Posts, Stories: one row per post or story, with its intel (campaign type, products, offers…)",
-                 "Comments, Engagement history, Posts by others: the details behind the numbers"):
+                 "Comments, Engagement history, Posts by others: the details behind the numbers",
+                 "LLM calls: every call to the LLM, with its unique ID, input, output, model and cost",
+                 "Personal numbers (IBANs, Emirates IDs, phone, card and account numbers) are masked throughout"):
         ws.append([line])
 
     store.close()

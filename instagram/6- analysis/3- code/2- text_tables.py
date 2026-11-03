@@ -8,6 +8,10 @@
 # snapshot of its numbers at this run (likes, comments, views, reposts…).
 # One row per piece per run: every run is a full snapshot.
 #
+# Personal numbers (IBANs, Emirates IDs, phone, card, account) are masked before
+# anything is stored or sent (pipeline/privacy.py). Every call to Haiku gets its
+# own row in llm_calls: unique ID, input, output, model, tokens and cost.
+#
 # Claude Haiku (Anthropic's API — needs ANTHROPIC_API_KEY in instagram/.env):
 #   - describes each video scene's screenshot (what's shown + text on screen)
 #   - translates: Arabic → English for text_en, English → Arabic for text_ar
@@ -32,6 +36,7 @@ import os
 import random
 import re
 import sys
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -41,8 +46,9 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import config  # noqa: E402
+from pipeline import privacy  # noqa: E402
 from pipeline.logs import setup_logging  # noqa: E402
-from pipeline.store import TEXT_TABLES, Store  # noqa: E402
+from pipeline.store import TEXT_TABLES, Store, utcnow  # noqa: E402
 from pipeline.textnorm import ARABIC_LETTER, normalise  # noqa: E402
 
 
@@ -60,7 +66,7 @@ ARABIC = re.compile(ARABIC_LETTER)
 
 LATIN = re.compile("[a-z]")   # after normalise(), which also lower-cases
 
-NOT_WORDS = re.compile(r"https?://\S+|www\.\S+|[@#][\w.]+")   # links, @handles, #hashtags
+NOT_WORDS = re.compile(r"https?://\S+|www\.\S+|[@#][\w.]+|\[masked \w+\]")   # links, @handles, #hashtags, masks
 
 
 def letter_counts(text):
@@ -340,9 +346,17 @@ class Haiku:
 
         self.translate_prompt = TRANSLATE_PROMPT + glossary_prompt()
 
-    def _ask(self, **request):
-        """One request. Returns the reply text, or None if it failed (tried again next run).
+        self.calls = []   # calls not saved yet: one dict per call, in the shape of the llm_calls table
+
+    def _ask(self, purpose, logged_input, **request):
+        """One request, always logged. Returns (reply text or None if it failed, its log entry).
         A rejected key raises KeyRejected."""
+
+        call = {"call_id": uuid.uuid4().hex, "run_id": config.RUN_ID, "called_at_utc": utcnow(), "purpose": purpose,
+                "model": config.HAIKU_MODEL, "input": privacy.masked(logged_input), "output": None,
+                "input_tokens": None, "output_tokens": None, "cost_usd": None, "status": "ok"}
+
+        self.calls.append(call)
 
         request.setdefault("max_tokens", 16000)
 
@@ -350,20 +364,37 @@ class Haiku:
             response = self.client.messages.create(model=config.HAIKU_MODEL, **request)
 
         except (self.errors.AuthenticationError, self.errors.PermissionDeniedError) as e:
+            call["status"] = f"failed: {e}"
             raise KeyRejected(e) from e
 
         except self.errors.APIError as e:
+            call["status"] = f"failed: {e}"
             log.warning("   Haiku request failed: %s", e)
-            return None
+            return None, call
+
+        call["input_tokens"], call["output_tokens"] = response.usage.input_tokens, response.usage.output_tokens
+
+        prices = config.LLM_PRICES.get(config.HAIKU_MODEL)
+
+        if prices:
+            call["cost_usd"] = (call["input_tokens"] * prices[0] + call["output_tokens"] * prices[1]) / 1_000_000
+
+        reply = next((b.text for b in response.content if b.type == "text"), "").strip()
+
+        call["output"] = privacy.masked(reply)
 
         if response.stop_reason != "end_turn":
+            call["status"] = f"stopped early: {response.stop_reason}"
             log.warning("   Haiku stopped early (%s) — tried again next run", response.stop_reason)
-            return None
+            return None, call
 
-        return next(b.text for b in response.content if b.type == "text").strip()
+        return reply, call
 
     def translate(self, text):
-        """Returns (english, arabic), or None if no usable translation after TRANSLATION_TRIES tries."""
+        """Returns (english, arabic), or None if no usable translation after TRANSLATION_TRIES tries.
+        Personal numbers are masked here, so they can never reach the API."""
+
+        text = privacy.masked(text)
 
         for _ in range(TRANSLATION_TRIES):
 
@@ -376,9 +407,10 @@ class Haiku:
 
     def _translate_once(self, text):
 
-        reply = self._ask(system=self.translate_prompt, messages=[{"role": "user", "content": text}],
-                          max_tokens=TRANSLATION_MAX_TOKENS,
-                          output_config={"effort": "low", "format": TRANSLATION_FORMAT})
+        reply, call = self._ask("translation", text,
+                                system=self.translate_prompt, messages=[{"role": "user", "content": text}],
+                                max_tokens=TRANSLATION_MAX_TOKENS,
+                                output_config={"effort": "low", "format": TRANSLATION_FORMAT})
 
         if reply is None:
             return None
@@ -387,19 +419,21 @@ class Haiku:
             data = json.loads(reply)
             english, arabic = data["english"], data["arabic"]
         except (ValueError, KeyError, TypeError) as e:
+            call["status"] = f"rejected: reply not usable ({e})"
             log.warning("   Haiku reply not usable (%s) — tried again next run", e)
             return None
 
         problem = translation_problem(text, english, arabic)
 
         if problem:
+            call["status"] = f"rejected: {problem}"
             log.warning("   translation rejected (%s) — tried again next run", problem)
             return None
 
-        return english, arabic
+        return privacy.masked(english), privacy.masked(arabic)
 
     def describe(self, screenshot, bank):
-        """Description of a video scene's screenshot, or None."""
+        """Description of a video scene's screenshot, or None. Numbers it reads off the picture are masked."""
 
         path = os.path.join(config.DATA_DIR, screenshot)
 
@@ -409,10 +443,14 @@ class Haiku:
         with open(path, "rb") as f:
             image = base64.standard_b64encode(f.read()).decode("utf-8")
 
-        return self._ask(output_config={"effort": "low"}, messages=[{"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image}},
-            {"type": "text", "text": DESCRIBE_PROMPT.format(bank=bank)},
-        ]}])
+        reply, _call = self._ask(
+            "scene_description", f"[image: {screenshot}]",
+            output_config={"effort": "low"}, messages=[{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image}},
+                {"type": "text", "text": DESCRIBE_PROMPT.format(bank=bank)},
+            ]}])
+
+        return privacy.masked(reply)
 
 
 def parallel(work, items):
@@ -422,6 +460,11 @@ def parallel(work, items):
         return list(pool.map(work, items))
 
 
+def save_scene_descriptions(db, key, scenes):
+    db.execute("UPDATE media_text SET scenes_json = ? WHERE shortcode = ? AND position = ?",
+               (json.dumps(scenes, ensure_ascii=False), *key))
+
+
 # =========================================================
 # BUILD
 # =========================================================
@@ -429,9 +472,27 @@ class TextTables:
 
     def __init__(self, store, haiku=None):
 
+        self.store = store
+
         self.db = store.db
 
         self.haiku = haiku
+
+    def with_haiku(self, work, items):
+        """Yield (item, work(item)) for every item, a batch at a time. After each batch the results
+        and the LLM call log are saved, so a run that stops keeps everything it has paid for."""
+
+        for start in range(0, len(items), config.LLM_BATCH):
+
+            batch = items[start:start + config.LLM_BATCH]
+
+            try:
+                yield from zip(batch, parallel(work, batch))
+            finally:
+                self.db.commit()
+                calls, self.haiku.calls = self.haiku.calls, []
+                if calls:
+                    self.store.save_llm_calls(calls)
 
     # -----------------------------------------------------
     # 1. describe new video scenes (Haiku)
@@ -456,22 +517,17 @@ class TextTables:
 
         log.info("Describing %d new video scene(s) with %s…", len(todo), config.HAIKU_MODEL)
 
-        descriptions = parallel(lambda job: self.haiku.describe(job[1]["screenshot"], job[2]), todo)
+        described = 0
 
-        changed = set()
+        for (key, scene, _bank), description in self.with_haiku(
+                lambda job: self.haiku.describe(job[1]["screenshot"], job[2]), todo):
 
-        for (key, scene, _bank), description in zip(todo, descriptions):
             if description is not None:
                 scene["description"] = description   # updates the scene inside videos[key]
-                changed.add(key)
+                save_scene_descriptions(self.db, key, videos[key][0])
+                described += 1
 
-        for shortcode, position in changed:
-            self.db.execute("UPDATE media_text SET scenes_json = ? WHERE shortcode = ? AND position = ?",
-                            (json.dumps(videos[(shortcode, position)][0], ensure_ascii=False), shortcode, position))
-
-        self.db.commit()
-
-        return sum(d is not None for d in descriptions)
+        return described
 
     # -----------------------------------------------------
     # 2. snapshot: every piece, in both tables
@@ -481,6 +537,8 @@ class TextTables:
         saved = 0
 
         for piece in pieces(self.db, since):
+
+            piece["text"], masked_items = privacy.mask(piece["text"])   # before anything is stored or sent
 
             original = language(piece["text"])
 
@@ -514,19 +572,19 @@ class TextTables:
 
                 self.db.execute(
                     f"""INSERT INTO {table} (run_id, post_id, bank_id, source, item_ref, author,
-                            is_bank, {column}, original_language, text_origin, translation_model,
+                            is_bank, {column}, masked_items, original_language, text_origin, translation_model,
                             posted_at_utc, collected_at_utc, metadata, source_hash)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
                         ON CONFLICT (run_id, post_id, bank_id, source, item_ref) DO UPDATE SET
                             author = excluded.author, is_bank = excluded.is_bank,
                             posted_at_utc = excluded.posted_at_utc, collected_at_utc = excluded.collected_at_utc,
-                            metadata = excluded.metadata,
+                            metadata = excluded.metadata, masked_items = excluded.masked_items,
                             {column} = CASE WHEN {keep} THEN {column} ELSE excluded.{column} END,
                             text_origin = CASE WHEN {keep} THEN text_origin ELSE excluded.text_origin END,
                             translation_model = CASE WHEN {keep} THEN translation_model END,
                             original_language = excluded.original_language,
                             source_hash = excluded.source_hash""",
-                    (*common, text, *rest))
+                    (*common, text, masked_items, *rest))
 
             saved += 1
 
@@ -600,9 +658,7 @@ class TextTables:
 
             log.info("Translating %d new text(s) with %s…", len(missing), config.HAIKU_MODEL)
 
-            hashes = list(missing)
-
-            for source_hash, result in zip(hashes, parallel(lambda h: self.haiku.translate(missing[h]), hashes)):
+            for source_hash, result in self.with_haiku(lambda h: self.haiku.translate(missing[h]), list(missing)):
 
                 if result:
                     self.apply(source_hash, *result, config.HAIKU_MODEL)
@@ -640,6 +696,11 @@ class TextTables:
 
         self.log_coverage(since)
 
+        calls, total = self.db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(cost_usd), 0) FROM llm_calls WHERE run_id = ?", (config.RUN_ID,)).fetchone()
+
+        log.info("   LLM calls this run: %d, cost $%.4f (table llm_calls)", calls, total)
+
         return 0
 
     def stop_haiku(self, error):
@@ -658,9 +719,13 @@ class TextTables:
                 f"""SELECT CASE WHEN {self.waiting('t', column)} THEN 'waiting' ELSE text_origin END, COUNT(*)
                     FROM {table} t WHERE run_id = ? GROUP BY 1""", (run_id,)).fetchall())
 
-            log.info("   %s: %d rows — %d original, %d bank's own version, %d translated, %d waiting",
+            masked_items = self.db.execute(
+                f"SELECT COALESCE(SUM(masked_items), 0) FROM {table} WHERE run_id = ?", (run_id,)).fetchone()[0]
+
+            log.info("   %s: %d rows — %d original, %d bank's own version, %d translated, %d waiting; "
+                     "%d personal number(s) masked",
                      table, sum(counts.values()), counts.get("original", 0), counts.get("bank_version", 0),
-                     counts.get("translated", 0), counts.get("waiting", 0))
+                     counts.get("translated", 0), counts.get("waiting", 0), masked_items)
 
     # -----------------------------------------------------
     # translation review sheet (for an Arabic speaker)

@@ -160,6 +160,21 @@ CREATE TABLE IF NOT EXISTS mention_insights (
     PRIMARY KEY (shortcode, bank_id)
 );
 
+-- ANALYSIS — every call to an LLM, one row per call
+CREATE TABLE IF NOT EXISTS llm_calls (
+    call_id           TEXT PRIMARY KEY,   -- unique ID of this call
+    run_id            TEXT,               -- the run it belongs to
+    called_at_utc     TEXT,
+    purpose           TEXT,               -- translation / scene_description
+    model             TEXT,
+    input             TEXT,               -- what was sent (personal numbers masked; images by file path)
+    output            TEXT,               -- what came back (personal numbers masked)
+    input_tokens      INTEGER,
+    output_tokens     INTEGER,
+    cost_usd          REAL,
+    status            TEXT                -- ok / failed / stopped early / rejected, with the reason
+);
+
 CREATE INDEX IF NOT EXISTS idx_engagement ON engagement (shortcode, collected_at_utc);
 CREATE INDEX IF NOT EXISTS idx_comments_post ON comments (shortcode);
 
@@ -207,7 +222,8 @@ CREATE TABLE IF NOT EXISTS {table} (
     item_ref          TEXT NOT NULL,      -- image position, scene "1@4.0s", comment_id; '' for captions
     author            TEXT,               -- who wrote it
     is_bank           INTEGER,            -- 1 = written by the bank
-    {column}          TEXT,               -- the text; NULL = awaiting translation
+    {column}          TEXT,               -- the text, personal numbers masked; NULL = awaiting translation
+    masked_items      INTEGER DEFAULT 0,  -- personal numbers masked in the text (the collected data keeps them)
     original_language TEXT,               -- en / ar / mixed / none (no words, e.g. only emojis)
     text_origin       TEXT,               -- where this text comes from: original (as written) /
                                           -- bank_version (the bank's own version in a bilingual
@@ -285,6 +301,8 @@ class Store:
             ("media_text", "notes", "TEXT"),
             ("media_text", "attempts", "INTEGER"),
             ("engagement", "run_id", "TEXT"),
+            ("text_en", "masked_items", "INTEGER DEFAULT 0"),
+            ("text_ar", "masked_items", "INTEGER DEFAULT 0"),
             ("media", "picture_hash", "TEXT"),
             ("intel", "repost_of", "TEXT"),
         ):
@@ -645,6 +663,18 @@ class Store:
     # =====================================================
     # LOOKUPS
     # =====================================================
+    def save_llm_calls(self, calls):
+        """Save a batch of LLM calls, one row each (see text_tables.Haiku)."""
+
+        with self.transaction():
+            self.db.executemany(
+                """INSERT INTO llm_calls (call_id, run_id, called_at_utc, purpose, model, input, output,
+                       input_tokens, output_tokens, cost_usd, status)
+                   VALUES (:call_id, :run_id, :called_at_utc, :purpose, :model, :input, :output,
+                           :input_tokens, :output_tokens, :cost_usd, :status)""",
+                calls,
+            )
+
     def words_in_media(self):
         """{shortcode: the text read inside its images and videos, plus what is said in its videos}."""
 

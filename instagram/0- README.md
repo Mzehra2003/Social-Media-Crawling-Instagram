@@ -47,9 +47,10 @@ Why two collectors? See **[9- docs/2- KNOWN_LIMITATIONS.md](9-%20docs/2-%20KNOWN
 | 2 | Check the banks in `1- collection_rules.yaml` | [below](#the-two-rule-files) |
 | 3 | Set up Module 1 (Meta app + token) → fill `instagram/.env` | **[4- module 1- Business Discovery/2- SETUP.md](4-%20module%201-%20Business%20Discovery/2-%20SETUP.md)** |
 | 4 | Set up Module 2 (bot account + one-time login) | **[5- module 2- Browser/2- SETUP.md](5-%20module%202-%20Browser/2-%20SETUP.md)** |
-| 5 | Run everything: `python "instagram/3- main.py"` | **[9- docs/1- RUNBOOK.md](9-%20docs/1-%20RUNBOOK.md)** |
-| 6 | Review the data: `python "instagram/7- export.py"` → Excel | **[9- docs/1- RUNBOOK.md](9-%20docs/1-%20RUNBOOK.md)** |
-| — | For analysis: one-time model download + Anthropic API key (translation) | **[6- analysis/2- SETUP.md](6-%20analysis/2-%20SETUP.md)** |
+| 5 | For analysis: one-time model download + Anthropic API key (translation). Keys go in `instagram/.env`: copy `.env.example`. | **[6- analysis/2- SETUP.md](6-%20analysis/2-%20SETUP.md)** |
+| 6 | Run everything once to check: `python "instagram/3- main.py"` | **[9- docs/1- RUNBOOK.md](9-%20docs/1-%20RUNBOOK.md)** |
+| 7 | **Make it run by itself every day:** `python "instagram/3- main.py" --schedule` (it checks the machine is ready first) | **[9- docs/1- RUNBOOK.md](9-%20docs/1-%20RUNBOOK.md#the-daily-run)** |
+| 8 | Open the data: `8- data/instagram_data.xlsx`, rewritten at the end of every run | **[9- docs/1- RUNBOOK.md](9-%20docs/1-%20RUNBOOK.md)** |
 
 Commands are run from the **repo root**. Module 1 is optional: without a token, `3- main.py` skips it and the browser collects everything.
 
@@ -117,7 +118,8 @@ instagram/
 ├── pipeline/                           ← code shared by all scripts (no need to open)
 │   ├── store.py                        ← saves everything into the database, each record once
 │   ├── integrity.py                    ← data check after every run: no duplicates, no loose rows
-│   ├── unattended.py                   ← for scheduled runs: one run at a time, backups, old logs, alerts
+│   ├── privacy.py                      ← masks personal numbers before text is stored or sent to the LLM
+│   ├── unattended.py                   ← the daily run: registering it, one run at a time, backups, old logs, alerts
 │   ├── media.py                        ← downloads images and videos
 │   ├── mention_filter.py               ← noise rules for posts by others (used while collecting)
 │   ├── textnorm.py                     ← one text normalisation for all matching (Arabic, fancy letters)
@@ -153,9 +155,10 @@ Everything is stored in one SQLite file, `8- data/intel.db`.
 | `intel` | post or story (analysis) | `campaign_type`, `products`, `offers`, `amounts`, `cta`, `links`, `segments`, `partners`, `valid_until`, `key_message`, `summary`, `evidence` (why), `repost_of` (the earlier post it repeats) |
 | `comment_insights` | post with collected comments (analysis) | `topics` (products customers bring up), `questions`, `bank_replies`, `questions_answered`, `examples` |
 | `media_text` | image or video read by the analysis | `shortcode`, `position`, `text` (lines read with confidence), `lines_json` (every line read, with confidence), `scenes_json` (videos: each scene's time, screenshot, text, description), `speech`, `speech_language`, `status` (ok / failed / unreadable) + `notes`, `frames_read` |
-| `text_en` / `text_ar` | piece of text per run (caption, image text, video scene, video speech, comment, post by others), in English / in Arabic | `run_id`, `post_id`, `bank_id`, `source`, `item_ref`, `author`, `is_bank`, `text_eng` / `text_ar`, `original_language`, `text_origin` (original / bank's own version / translated), `translation_model`, `posted_at_utc`, `collected_at_utc`, `metadata` (JSON snapshot: link, likes, comments, views, reposts, the post's stored image/video files…), `source_hash`. Readable in Excel: sheets **Text (English)** / **Text (Arabic)** |
+| `text_en` / `text_ar` | piece of text per run (caption, image text, video scene, video speech, comment, post by others), in English / in Arabic | `run_id`, `post_id`, `bank_id`, `source`, `item_ref`, `author`, `is_bank`, `text_eng` / `text_ar`, `masked_items`, `original_language`, `text_origin` (original / bank's own version / translated), `translation_model`, `posted_at_utc`, `collected_at_utc`, `metadata` (JSON snapshot: link, likes, comments, views, reposts, the post's stored image/video files…), `source_hash`. Readable in Excel: sheets **Text (English)** / **Text (Arabic)** |
 | `mentions` | post by another user about a bank (noise filtered out when collected) | `shortcode`, `bank_id`, `author`, `found_via` (`search`/`tagged`), `posted_at_utc`, `caption`, `likes`, `comments` |
 | `mention_insights` | post by others (analysis) | `products`, `offers`, `segments`, `key_message` |
+| `llm_calls` | call to the LLM | `call_id` (unique), `run_id`, `called_at_utc`, `purpose`, `model`, `input`, `output`, `input_tokens`, `output_tokens`, `cost_usd`, `status`. In Excel: sheet **LLM calls** |
 | `runs` | collection attempt | `bank_id`, `collector` (`api`/`browser`), `task` (`profile`/`stories`/`post`/`comments`/`mentions`), `items_found`, `ok`, `error` |
 
 All times are stored in **UTC**. The Excel export shows UAE time.

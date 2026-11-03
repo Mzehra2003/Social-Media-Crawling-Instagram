@@ -62,7 +62,7 @@ Four steps, one script each, run in this order by `../3- main.py` after collecti
 
 The Excel export shows the text as **"Text in images/video"** next to each caption and story.
 
-**Speed:** a few seconds per image, and about 1 to 1½ minutes per video on a normal laptop. Normally it only reads **new** media. By default it covers posts from the **last 14 days**; `--all` reads older media too (slow the first time: hours for a few hundred videos).
+**Speed**, measured on a laptop: under a minute per image, and about 4 to 13 minutes per video. It only reads **new** media, about 30–60 minutes on a normal day. By default it covers posts from the **last 14 days**; `--all` reads older media too (hours the first time).
 
 ## Step 2 — English + Arabic text tables (`2- text_tables.py` → `text_en`, `text_ar`)
 
@@ -86,6 +86,10 @@ The Excel export shows the text as **"Text in images/video"** next to each capti
 | `translated` | Translated by **Haiku** (`translation_model`): Arabic → English for `text_en`, English → Arabic for `text_ar`; text mixing both languages within lines is translated into both. |
 
 **Hard rule on every translation:** before a translation is stored, it is checked automatically. Each side must really be in its language (not left untranslated or copied), and neither side may be much shorter than the other (nothing dropped). A translation that fails isn't stored: the text stays waiting and is tried again next run, and the log says why it was rejected.
+
+**Personal numbers masked:** IBANs, Emirates IDs, phone, card and account numbers become `[masked phone]` and so on (`pipeline/privacy.py`), before anything is stored in these tables and before any text is sent to the LLM. `masked_items` counts them per row. The collected data keeps the original. The Excel file and reports are masked too.
+
+**Every LLM call is logged** in the table `llm_calls` (Excel sheet **LLM calls**): a unique `call_id`, `input`, `output`, `model`, `input_tokens`, `output_tokens`, `cost_usd`, the `purpose` (translation / scene description) and a `status` (ok, failed, or rejected, with the reason). Each try is its own row. Input and output are stored masked; a scene's input is its screenshot's file path. Prices per model are in `config.py` (`LLM_PRICES`). Results and the log are saved every 50 calls, so a run that stops keeps what is done.
 
 **Banking glossary:** Haiku must translate banking terms the way they are listed in **`translation_glossary`** in [`2- label_rules.yaml`](../2-%20label_rules.yaml). For example, «بطاقة مغطاة» is a *covered card* (Islamic), not a "secured card", and «السموحة منك» is *we apologise*, not "you're welcome". Add a term whenever the review finds a mistake.
 
