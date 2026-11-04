@@ -30,7 +30,8 @@ import os
 import random
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from playwright.async_api import async_playwright
@@ -41,7 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 import config  # noqa: E402
 from pipeline.media import download_record_media  # noqa: E402
 from pipeline.logs import setup_logging  # noqa: E402
-from pipeline.mention_filter import is_about  # noqa: E402
+from pipeline.mention_filter import keep_reason, match, why_rejected  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
 
@@ -229,11 +230,27 @@ def clean_link(url):
     return urlunsplit(parts._replace(query=urlencode(query)))
 
 
+def music_of(m):
+    """The song or original sound of a reel: "title — artist"."""
+
+    clips = m.get("clips_metadata") or {}
+
+    song = (clips.get("music_info") or {}).get("music_asset_info") or {}
+
+    sound = clips.get("original_sound_info") or {}
+
+    if song.get("title"):
+        return " — ".join(filter(None, [song["title"], song.get("display_artist")]))
+
+    return sound.get("original_audio_title")
+
+
 def extras(m):
     """
-    Structured extras Instagram stores as data (not pixels):
-    story links, buttons, mentions, hashtags, shared posts, collaborators.
-    Text drawn onto images/videos is NOT here — that needs OCR later.
+    Structured extras Instagram stores as data (not pixels): story links, buttons, mentions,
+    hashtags, shared posts, collaborators; and about the picture or video itself: people tagged,
+    place, music, length, size, Instagram's description of each picture.
+    Text drawn onto images/videos is NOT here — the analysis reads that.
     """
 
     def names(items, *path):
@@ -257,6 +274,14 @@ def extras(m):
         "hashtags": names(m.get("story_hashtags"), "hashtag", "name"),
         "shared_posts": names(m.get("story_feed_media"), "media_code"),
         "collaborators": names(m.get("coauthor_producers"), "username"),
+        "tagged": names((m.get("usertags") or {}).get("in"), "user", "username"),
+        "location": (m.get("location") or {}).get("name"),
+        "music": music_of(m),
+        "duration_s": m.get("video_duration"),
+        "size": f"{m['original_width']}x{m['original_height']}" if m.get("original_width") else None,
+        "picture_descriptions": [
+            s["accessibility_caption"] for s in (m.get("carousel_media") or [m]) if s.get("accessibility_caption")
+        ],
     }
 
     found = {k: v for k, v in found.items() if v}
@@ -417,6 +442,31 @@ def story_records(captured, bank):
 # =========================================================
 SEARCH_URL = "https://www.instagram.com/explore/search/keyword/?q="
 
+SHORTCODE_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+INSTAGRAM_EPOCH_MS = 1314220021721   # the start of Instagram's post numbering
+
+
+def date_from_shortcode(code):
+    """When a post was published, from its shortcode: it encodes a number that starts with the time.
+    Tagged-tab pages send no date. Returns None for anything that isn't a real shortcode."""
+
+    if len(code or "") != 11 or set(code) - set(SHORTCODE_LETTERS):
+        return None
+
+    number = 0
+
+    for letter in code:
+        number = number * 64 + SHORTCODE_LETTERS.index(letter)
+
+    return to_iso(((number >> 23) + INSTAGRAM_EPOCH_MS) / 1000)
+
+
+def search_of_today(terms):
+    """One search per bank per run, in turn, so the visit limit also leaves room for comments."""
+
+    return [terms[date.today().toordinal() % len(terms)]] if terms else []
+
 
 def tagged_accounts(m):
     """Accounts the post tags in the photo or names as co-author (lower-case usernames)."""
@@ -431,9 +481,14 @@ def tagged_accounts(m):
 def mentions_from_captured(captured, found_via, page_bank):
     """
     Posts by other users on a search or Tagged-tab page, kept only for the banks they're
-    really about (pipeline/mention_filter.py) — noise is never saved. A post found while
-    searching one bank can be about another, so each post is checked against every bank.
+    really about (pipeline/mention_filter.py) — noise is never saved, and neither is a post
+    older than MENTION_MAX_AGE_DAYS. A post found while searching one bank can be about
+    another, so each post is checked against every bank. What was left out is counted in the log.
     """
+
+    oldest = (datetime.now(timezone.utc) - timedelta(days=config.MENTION_MAX_AGE_DAYS)).isoformat()
+
+    left_out = Counter()
 
     media = []
 
@@ -454,9 +509,20 @@ def mentions_from_captured(captured, found_via, page_bank):
 
         post = {"author": author, "caption": caption_text(m), "tagged_accounts": tagged}
 
-        for bank in config.BANKS:
+        posted = to_iso(m.get("taken_at")) or date_from_shortcode(m["code"])
 
-            if not is_about(post, bank):
+        if posted and posted < oldest:
+            left_out["older than the age limit"] += 1
+            continue
+
+        banks = [(bank, match(post, bank)) for bank in config.BANKS]
+
+        if not any(matched for _, matched in banks):
+            left_out[why_rejected(post)] += 1
+
+        for bank, matched in banks:
+
+            if not matched:
                 continue
 
             record = to_record(m, bank["id"])
@@ -467,11 +533,15 @@ def mentions_from_captured(captured, found_via, page_bank):
                 "author": author,
                 "found_via": found_via,
                 "kind": record["kind"],
-                "posted_at_utc": record["posted_at_utc"],
+                "posted_at_utc": posted,
                 "caption": post["caption"],
                 "likes": record["likes"],
                 "comments": record["comments"],
+                "matched_on": matched,
             }
+
+    if left_out:
+        log.info("   left out: %s", ", ".join(f"{n} {why}" for why, n in left_out.most_common()))
 
     return list(mentions.values())
 
@@ -526,7 +596,8 @@ def to_comment(c, handle):
 
 
 def comments_from_captured(captured, handle):
-    """All comments found, de-duplicated. Capped, but the bank's own replies are always kept."""
+    """All comments found, de-duplicated. Capped: the bank's own replies are always kept, and real
+    comments go ahead of ones that only tag a friend (giveaway posts have thousands of those)."""
 
     found = []
 
@@ -543,9 +614,46 @@ def comments_from_captured(captured, handle):
 
     bank = [c for c in comments if c["is_bank"]]
 
-    others = [c for c in comments if not c["is_bank"]][: config.COMMENTS_MAX_PER_POST]
+    others = [c for c in comments if not c["is_bank"]]
 
-    return others + bank
+    only_tags = lambda c: bool(re.fullmatch(r"(?:@[\w.]+\s*)+", (c["text"] or "").strip()))   # noqa: E731
+
+    return sorted(others, key=only_tags)[: config.COMMENTS_MAX_PER_POST] + bank
+
+
+def kept_comments(captured, bank, only_this_bank):
+    """The comments on another user's post worth keeping for this bank, each with why."""
+
+    comments = comments_from_captured(captured, bank["instagram"]["handle"])
+
+    kept, parents = [], set()
+
+    for c in sorted(comments, key=lambda c: bool(c["parent_id"])):   # threads before their replies
+
+        reason = keep_reason(c, bank, only_this_bank, parents)
+
+        if reason:
+            kept.append(dict(c, kept_because=reason))
+            parents.add(c["comment_id"])
+
+    return kept
+
+
+def comment_visit_order(due, others, visits_left):
+    """
+    Which comment visits to make, in order: recent bank posts, leaving MENTION_COMMENT_VISITS for
+    posts by others; then those; then whatever fits of the rest (visits that don't fit carry over).
+    """
+
+    reserved = min(config.MENTION_COMMENT_VISITS, len(others))
+
+    recent = [p for p in due if not p["backlog"]]
+
+    backlog = [p for p in due if p["backlog"]]
+
+    first = max(visits_left - reserved, 0)
+
+    return recent[:first] + others[:reserved] + recent[first:] + backlog + others[reserved:]
 
 
 def small_pause_ms():
@@ -558,7 +666,7 @@ async def load_more_comments(page, captured, handle):
 
     size = page.viewport_size or {"width": 1280, "height": 720}
 
-    for _ in range(5):
+    for _ in range(config.COMMENT_LOAD_ROUNDS):
 
         if len(comments_from_captured(captured, handle)) >= config.COMMENTS_MAX_PER_POST:
             break
@@ -579,10 +687,15 @@ async def load_more_comments(page, captured, handle):
 
     replies = page.get_by_text(re.compile(r"view (all )?\d*\s*repl", re.I))
 
-    for i in range(min(await replies.count(), config.COMMENT_REPLY_EXPANSIONS)):
+    labels = await replies.all_inner_texts()
+
+    # the busiest threads first
+    busiest = sorted(labels, key=lambda label: -int((re.search(r"\d+", label) or [0])[0]))
+
+    for label in busiest[: config.COMMENT_REPLY_EXPANSIONS]:
 
         try:
-            await replies.nth(i).click(timeout=5000)
+            await page.get_by_text(label, exact=True).first.click(timeout=5000)
             await page.wait_for_timeout(small_pause_ms())
         except Exception:
             continue
@@ -827,7 +940,7 @@ class BrowserCollector:
 
             # 0 posts on a profile usually means something broke;
             # 0 stories or 0 new mentions can be normal
-            ok = bool(records) or task in ("stories", "mentions")
+            ok = bool(records) or task in ("stories", "mentions", "mention_comments")
 
             error = None if ok else "0 items found — check account or data format"
 
@@ -963,7 +1076,8 @@ class BrowserCollector:
 
         async def work():
 
-            pages = [("search", SEARCH_URL + quote(q), 2) for q in (ig.get("mentions") or {}).get("search") or []]
+            pages = [("search", SEARCH_URL + quote(q), 2)
+                     for q in search_of_today((ig.get("mentions") or {}).get("search"))]
 
             pages.append(("tagged", f"https://www.instagram.com/{ig['handle']}/tagged/", 0))
 
@@ -1003,6 +1117,8 @@ class BrowserCollector:
 
             captured, page = await self._visit(config.POST_URL.format(shortcode))
 
+            self.store.comment_visit_started("posts", shortcode)
+
             try:
 
                 await load_more_comments(page, captured, handle)
@@ -1028,6 +1144,43 @@ class BrowserCollector:
                 await page.close()
 
         return await self._run_task(bank, "comments", work)
+
+    async def collect_mention_comments(self, post):
+        """Comments on a post by another user, kept per bank by the noise rules (pipeline/mention_filter.py)."""
+
+        shortcode = post["shortcode"]
+
+        banks = [config.BANKS_BY_ID[b] for b in self.store.banks_of_mention(shortcode)]
+
+        async def work():
+
+            log.info("Comments on a post by others: %s (%s)", shortcode, ", ".join(b["id"] for b in banks))
+
+            captured, page = await self._visit(config.POST_URL.format(shortcode))
+
+            self.store.comment_visit_started("mentions", shortcode)
+
+            try:
+
+                await load_more_comments(page, captured, banks[0]["instagram"]["handle"])
+
+            finally:
+
+                await page.close()
+
+            self._save_raw(banks[0], "mention_comments", captured)
+
+            kept = {b["id"]: kept_comments(captured, b, len(banks) == 1) for b in banks}
+
+            found = comments_from_captured(captured, banks[0]["instagram"]["handle"])
+
+            if found:   # nothing found: not marked as done, so the visit is tried again
+                new = self.store.save_mention_comments(shortcode, kept)
+                log.info("   %d comments read, %d kept (%d new)", len(found), sum(map(len, kept.values())), new)
+
+            return [c for comments in kept.values() for c in comments]
+
+        return await self._run_task(banks[0], "mention_comments", work)
 
     # -----------------------------------------------------
     # session check
@@ -1089,8 +1242,17 @@ class BrowserCollector:
         if "comments" not in steps:
             return
 
-        for post in self.store.posts_needing_comments(set(by_id)):
-            await self.collect_comments(by_id[post["bank_id"]], post["shortcode"])
+        visits = comment_visit_order(self.store.posts_needing_comments(set(by_id)),
+                                     self.store.mentions_needing_comments(set(by_id)),
+                                     config.BROWSER_MAX_VISITS_PER_RUN - self.visits)
+
+        for post in visits:
+
+            if "bank_ids" in post:
+                await self.collect_mention_comments(post)
+            else:
+                await self.collect_comments(by_id[post["bank_id"]], post["shortcode"])
+
             await asyncio.sleep(human_pause_ms() / 1000)
 
     async def open_browser(self, p):

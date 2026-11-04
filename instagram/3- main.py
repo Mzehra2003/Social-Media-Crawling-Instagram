@@ -36,6 +36,9 @@
 #   python "instagram/3- main.py"
 #   python "instagram/3- main.py" --schedule                    # run by itself every day on this
 #                                                               # machine (--unschedule removes it)
+#   python "instagram/3- main.py" --status                      # is it registered, did today's run finish
+#   python "instagram/3- main.py" --if-due                      # what the schedule starts every hour: runs
+#                                                               # only if today's run hasn't finished
 #   python "instagram/3- main.py" --simulate-api-failure adcb   # test: API "fails" for
 #                                                          # one bank → browser covers it
 # =========================================================
@@ -53,19 +56,42 @@ from config import NEEDS_HUMAN_EXIT_CODE  # noqa: E402
 from pipeline import integrity, unattended  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
+TIMED_OUT = -1
+
 
 def start(script, env, *args):
     """Start a collector in the background (its log lines are tagged [API] / [Browser])."""
     return subprocess.Popen([sys.executable, script, *args], cwd=os.path.dirname(script), env=env)
 
 
+def wait_for(process, hours):
+    """Wait for a step. One that has hung is stopped, with everything it started (a browser), and
+    the run carries on. Returns its exit code (TIMED_OUT if it was stopped)."""
+
+    try:
+        return process.wait(timeout=hours * 3600)
+
+    except subprocess.TimeoutExpired:
+
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+        else:
+            process.kill()
+
+        process.wait()
+
+        return TIMED_OUT
+
+
 def finished(process, name, problems):
     """Wait for a collector. If it stopped because a person must act (token, login), or with an
     unexpected error, note it for the run summary — it never passes silently. Returns its exit code."""
 
-    code = process.wait()
+    code = wait_for(process, config.COLLECT_LIMIT_HOURS)
 
-    if code == NEEDS_HUMAN_EXIT_CODE:
+    if code == TIMED_OUT:
+        problems.append(f"{name} hung and was stopped after {config.COLLECT_LIMIT_HOURS} hours; tried again next run")
+    elif code == NEEDS_HUMAN_EXIT_CODE:
         problems.append(f"{name}: a person needs to act (API access, token or Instagram login) — see the messages above")
     elif code != 0:
         problems.append(f"{name} stopped with an error (exit code {code}) — see 8- data/logs/; tried again next run")
@@ -199,6 +225,10 @@ def main():
 
     parser.add_argument("--unschedule", action="store_true", help="remove the daily run from this machine, and exit")
 
+    parser.add_argument("--status", action="store_true", help="is the daily run registered, did today's run finish")
+
+    parser.add_argument("--if-due", action="store_true", help="run only if today's run hasn't finished (the schedule uses this)")
+
     args = parser.parse_args()
 
     if args.schedule:
@@ -206,6 +236,9 @@ def main():
 
     if args.unschedule:
         sys.exit(unattended.remove_schedule())
+
+    if args.status:
+        sys.exit(unattended.status())
 
     if args.simulate_api_failure and args.simulate_api_failure not in config.BANKS_BY_ID:
         parser.error(f"unknown bank id '{args.simulate_api_failure}' — see 1- collection_rules.yaml")
@@ -216,22 +249,41 @@ def main():
         env["IG_SIMULATE_API_FAILURE"] = args.simulate_api_failure
         print(f"🧪 TEST: simulating an API failure for '{args.simulate_api_failure}'")
 
-    with unattended.run_lock():   # only one run at a time
+    if args.if_due:
+        sys.exit(unattended.run_if_due(datetime.now(timezone.utc), lambda: locked_run(env)))
 
-        needs_human, attention = run(env)
+    sys.exit(locked_run(env))
+
+
+def locked_run(env):
+    """One run, with nothing else running, and the machine kept awake. Returns the exit code."""
+
+    with unattended.run_lock(), unattended.keep_awake():   # only one run at a time
+
+        started = datetime.now(timezone.utc)
+
+        gap = unattended.attempt_started(started)
+
+        needs_human, attention, collectors_ok = run(env)
 
         # ---- after the run: a database backup, old logs removed, the team told what needs attention ----
         unattended.backup_database()
 
         unattended.delete_old_files()
 
-        unattended.alert(attention)
+        unattended.alert(gap + attention)
 
-    sys.exit(NEEDS_HUMAN_EXIT_CODE if needs_human else 0)
+        # a collector that crashed or hung means another attempt; a person having to act doesn't,
+        # because repeating it wouldn't help and Instagram must not see a login check retried
+        if collectors_ok or needs_human:
+            unattended.attempt_finished(datetime.now(timezone.utc), started)
+            unattended.heartbeat()
+
+    return NEEDS_HUMAN_EXIT_CODE if needs_human else 0
 
 
 def run(env):
-    """The whole pipeline, once. Returns (a person must act?, what needs attention)."""
+    """The whole pipeline, once. Returns (a person must act?, what needs attention, all collectors finished?)."""
 
     started_at = datetime.now(timezone.utc).isoformat()
 
@@ -280,29 +332,29 @@ def run(env):
     # ---- analysis 1: text in new images; new videos → scenes + speech ----
     if importlib.util.find_spec("easyocr"):
         print("\n========== Analysis 1/4: images, video scenes + speech ==========", flush=True)
-        start(config.READ_MEDIA_SCRIPT, env).wait()
+        wait_for(start(config.READ_MEDIA_SCRIPT, env), config.ANALYSIS_MAX_HOURS + 1)
     else:
         print("\nℹ️  EasyOCR not installed — skipping images and videos (see instagram/6- analysis/2- SETUP.md).")
 
     # ---- analysis 2: this run's text in English + Arabic (Haiku translates) ----
     print("\n========== Analysis 2/4: English + Arabic text tables ==========", flush=True)
-    start(config.TEXT_TABLES_SCRIPT, env, "--since", started_at).wait()
+    wait_for(start(config.TEXT_TABLES_SCRIPT, env, "--since", started_at), config.ANALYSIS_STEP_LIMIT_HOURS)
 
     # ---- analysis 3: intel per post/story + comment insights (rules, seconds) ----
     print("\n========== Analysis 3/4: intel and comment insights ==========", flush=True)
-    start(config.EXTRACT_INTEL_SCRIPT, env).wait()
+    wait_for(start(config.EXTRACT_INTEL_SCRIPT, env), config.ANALYSIS_STEP_LIMIT_HOURS)
 
     # ---- analysis 4: per-bank reports + overview (seconds) ----
     print("\n========== Analysis 4/4: reports ==========", flush=True)
-    start(config.BANK_REPORTS_SCRIPT, env).wait()
+    wait_for(start(config.BANK_REPORTS_SCRIPT, env), config.ANALYSIS_STEP_LIMIT_HOURS)
 
     # ---- data check: no duplicates, no loose rows ----
     attention += data_check()
 
     # ---- everything in one Excel file: 8- data/instagram_data.xlsx ----
-    start(config.EXPORT_SCRIPT, env).wait()
+    wait_for(start(config.EXPORT_SCRIPT, env), config.ANALYSIS_STEP_LIMIT_HOURS)
 
-    return needs_human, attention
+    return needs_human, attention, all(code == 0 for code in codes)
 
 
 def data_check():

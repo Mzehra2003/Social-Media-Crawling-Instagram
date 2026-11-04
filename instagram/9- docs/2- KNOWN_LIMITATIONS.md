@@ -52,15 +52,18 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 
 ## 4. Comments
 
-- **One browser visit per post**, at 2 days old and again at 7 days, up to 100 comments per post (the bank's own replies are always kept).
-- After a gap or on a first run, more posts are due than one run's visit limit allows, so **the rest carries over** to the next run.
+- **One browser visit per post**, at 2 days old and again at 7 days, up to 200 comments per post (the bank's own replies are always kept, and real comments go ahead of ones that only tag a friend). Giveaway posts with thousands of comments are therefore sampled.
+- After a gap or on a first run, more posts are due than one run's visit limit allows, so **the rest carries over** to the next run. At about 30 comment visits per run, the backlog of 525 posts from before 2026-11-04 takes about 18 daily runs.
+- **Instagram has no comment search.** A comment that tags or names a bank can only be found on a post the crawler opens: the bank's own posts and the posts by others it has collected. A comment on any other post isn't reachable.
 - Stored **with usernames** (personal data), to be filtered or anonymised later if required (see [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md)).
 
 ## 5. Posts by others
 
 - Meta's API only allows hashtag search and tagged posts for other accounts after an **app review** ("Instagram Public Content Access"), so the browser collects them.
 - Instagram's search shows **top posts**, not every post, and the bank's Tagged tab shows what the bank lets appear there. So these are a sample of what people say, not a complete count.
-- Noise is filtered out while collecting, so it never enters the database. The rules lean towards relevant data: a post that names ADIB only as "ADIB", with no banking or UAE word, is not collected (e.g. an employee's farewell post), because the same word is a common first name.
+- Posts by others are limited to the last 12 months.
+- Noise is filtered in two steps. Fixed rules, while collecting, take out job adverts, places ("near ADCB metro"), other meanings of a name, trading adverts and the banks' business in other countries. Haiku then confirms each remaining post is about the bank; those naming it only in passing go to `mentions_not_about` with the reason.
+- **Hand check on 2026-11-04:** in random samples of 60 kept and 60 rejected posts, none of the kept ones was off-topic, and about 7 rejected ones were too strict, which led to a broader prompt that brought back 19 posts out of 199. A post with no text, or a post that names a bank only inside its picture or video, can't be recognised, because the images and videos of posts by others aren't stored or read.
 
 ## 6. Engagement
 
@@ -71,7 +74,7 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 ## 7. Analysis
 
 - **Text in images and videos** is read with OCR (Arabic + English). Decorative graphics produce misreads, so low-confidence lines are kept out of the stored text but saved for checking.
-- **Video scenes:** at most 15 moments are read per video, spread across the whole video, so very busy videos can have more scenes than are captured. Reading is slow on a laptop: about 4 to 13 minutes per video including speech, and a laptop that sleeps pauses it, so a first run over many videos takes hours.
+- **Video scenes:** at most 15 moments are read per video, spread across the whole video, so very busy videos can have more scenes than are captured. Reading is slow on a laptop: about 4 to 13 minutes per video including speech, and a laptop that sleeps pauses it, so a first run over many videos takes hours. Reading stops after 6 hours per run, newest first, and the rest carries over.
 - **Speech-to-text** (Whisper `small`, local) works well on English and formal Arabic, but is rough on **Gulf dialect** and on English terms inside Arabic speech (e.g. "Budgeting Tool" heard as "Pudgeting Tool"). In the first 69 videos, 25 had speech. A bigger model (`WHISPER_MODEL` in `config.py`) is more accurate but slower. Music-only videos, videos with no sound track, filler words Whisper "hears" in music and unclear-language noise are stored as no speech, by fixed rules (see [6- analysis/1- README.md](../6-%20analysis/1-%20README.md)). A file that can't be read is marked `unreadable` with the reason instead of stopping the run.
 - **Translation and scene descriptions** use Claude Haiku (first attempt). Machine translation can miss nuance, slang and banking terms (Islamic "covered card" vs "secured card"): a glossary in `2- label_rules.yaml` fixes known terms, and a review sheet (`2- text_tables.py --review`) measures quality. Every row records where its text comes from (`text_origin`, `translation_model`), and the original is always kept in the other table. Without an API key, translations wait (empty) until a run with a key.
 - **Masking covers text, not pictures.** Personal numbers are masked in all text, but video screenshots go to the LLM as images. These are frames from the banks' public videos; numbers the LLM reads off them are masked in what is stored. Masking follows fixed number patterns, so it also masks a bank's own public phone number in the text tables (the collected data keeps it), and it doesn't mask names or usernames ([roadmap 1.4](4-%20PRODUCTION_ROADMAP.md#1-decisions-and-accounts-the-company)).

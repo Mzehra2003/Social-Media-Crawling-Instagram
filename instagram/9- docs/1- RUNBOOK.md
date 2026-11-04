@@ -33,8 +33,10 @@ flowchart TD
 ```
 - **Module 1 and Module 2 run at the same time.** Without an API token, only the browser runs and it collects everything.
 - Each run **re-reads every post from the last 14 days**, so likes, comment counts, views and reposts are tracked over time (every reading is kept), and continues until it reaches posts already saved, so a skipped day loses nothing.
-- **Comment text** is collected when a post is 2 days old and again at 7 days. A first run, or a run after a long gap, has a backlog, so it works through as many posts as the browser's visit limit allows and **the rest carries over** to the next run.
-- **Posts by others** (that tag or name a bank) are searched every 12 hours. Only posts that pass the noise rules are saved.
+- **Comment text** is collected when a post is 2 days old and again at 7 days. Older posts never read, and visits that failed, stay due as a backlog, busiest first. Each run works through as many as the browser's visit limit allows and **the rest carries over** to the next run.
+- **Posts by others** (that tag or name a bank) are searched by hashtag, English name and Arabic name, one search per bank per run in turn, plus the bank's Tagged tab. Only posts from the last 12 months that pass the noise rules are saved, and Haiku confirms each one is really about the bank.
+- **Comments on posts by others** use 15 of the 50 visits per run. A comment is kept if it tags or names the bank, replies in such a thread, or is a real comment on a post about only that bank; each row says why (`kept_because`).
+- **Images and videos** are read newest first, up to 6 hours per run (`ANALYSIS_MAX_HOURS`); the rest carries over, so no post is left unread however old it is.
 - If the API fails for a bank, the browser covers that bank **in the same run**.
 - A bank collected successfully in the last 2 hours is skipped, so running twice by accident does nothing.
 - Collection takes **about 5–20 minutes**, depending on how many comments are due.
@@ -83,7 +85,10 @@ python "instagram/3- main.py" --schedule     # registers it with the operating s
 ```
 - It first checks the machine is ready and says exactly what is missing (packages, the Instagram login, keys).
 - It uses Windows Task Scheduler, or cron on Linux and Mac, at `RUN_TIME_UAE` in `config.py` (09:00 UAE by default; the time is converted to the machine's clock).
-- On Windows, a run missed because the machine was off starts as soon as it's back on, and the machine wakes for the run. A cron run that is missed waits for the next day.
+- **It tries every hour until that day's run has finished** (`--if-due`, which does nothing once it has). A machine that was off, a restart in the middle of a run, or a crash therefore costs an hour, not a day. On Windows the machine also wakes for the 09:00 start and stays awake during the run.
+- A run that crashes 3 times in a day stops for that day and alerts the team. A run stopped by a login check isn't repeated until the next day: Instagram must not see a login check retried.
+- `python "instagram/3- main.py" --status` shows whether it is registered, when the last complete run was, and how today's is going.
+- If the last complete run is over 26 hours old, the team is told. **To be told when the machine itself is off**, set `HEARTBEAT_URL` in `instagram/.env` to a monitor such as healthchecks.io, which alerts when the call after each run doesn't arrive.
 - **The machine must be on, with its user logged in**, because the browser opens a window. On a server with no screen, set `HEADLESS = True` in `config.py` and test one run first.
 - Instagram stories last 24 hours. Runs exactly 24 hours apart can miss a story posted just after the browser visited that bank, if the next visit comes a few minutes later than the day before. To rule that out, schedule a second run from Task Scheduler or cron 12 hours later; the run lock keeps them from overlapping.
 
@@ -151,7 +156,7 @@ Logs and screenshots older than 90 days are deleted automatically (`LOGS_KEPT_DA
 | `🛑 Token problem` | API token expired or revoked | Renew it: [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal) |
 | `🛑 STOPPED — Meta refused access (API error …)` | Meta's API turned down the app or token on the first check of the run. The browser collects every bank meanwhile. | Open the app in Meta for Developers and check its status and alerts; renew the token if needed ([Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal)) |
 | `🛑 STOPPED — Instagram needs a human` / `No saved login` | Browser logged out or Instagram wants verification | Run `save_session.py` and log in: [Module 2 SETUP.md](../5-%20module%202-%20Browser/2-%20SETUP.md#step-3--log-in-once) |
-| `Another run is still in progress — this one stops.` | A scheduled run started while the previous one was still going (e.g. after a long gap) | — the next scheduled run carries on. A lock left by a run that died is taken over after 12 hours. |
+| `Another run is still in progress — this one stops.` | A scheduled run started while the previous one was still going (e.g. after a long gap) | — the next scheduled run carries on. A run that dies releases the lock by itself. |
 | `Alert could not be sent` / `Database backup failed` | The alert webhook or the disk didn't respond | Check `ALERT_WEBHOOK_URL` in `instagram/.env`, or the free disk space; the run itself is unaffected |
 
 **Alerts:** with `ALERT_WEBHOOK_URL` set in `instagram/.env` (a Teams or Slack incoming webhook), everything listed under **Needs attention**, and any data-check problem, is also sent to the team at the end of the run.

@@ -91,6 +91,13 @@ An audit of the database showed that most tables were already protected by uniqu
 - **Running by itself:** `3- main.py --schedule` registers the daily run with the operating system's scheduler; one run at a time, a database backup after every run, log retention and alerts to the team.
 - **Live run** with the browser collector (Meta's API refused the app's access on this date, and the browser covered all 5 banks): 465 posts and 72 stories in total, 2,228 pieces of text in both tables, 36 personal numbers masked, 1,951 LLM calls at $0.64, and the data check reported no problems. At the end of the run, 2 pieces were waiting for English and 18 for Arabic; they are retried automatically.
 
+### 2026-11-04 — Customer voices beyond the banks' own posts; no gaps in data or in days
+- **Searches by bank name**, in English and Arabic, alongside hashtags. The first test found 310 posts about the banks that hashtag search had not reached.
+- **Noise in two steps:** fixed rules while collecting, then Haiku confirming each post is about the bank. Posts by others went from 562 to 435 despite the wider search, with the reason recorded for each one set aside.
+- **Comments on posts by others**, with a recorded reason per comment. The backlog of comments on older bank posts is now worked through, and failed visits are retried.
+- **All media read:** the 14-day limit on reading was replaced by a time limit per run, newest first, so older posts are read too. Picture and video details (people tagged, place, music, length, size) are stored.
+- **Daily run:** tried every hour until that day's run has finished; a run that dies releases its lock at once; the machine stays awake during a run; the team is told about a gap. Tested end to end with Windows Task Scheduler against a run in progress.
+
 ---
 
 ## Key decisions
@@ -107,10 +114,10 @@ An audit of the database showed that most tables were already protected by uniqu
 | **Intel by keyword rules** | Seconds per run, every result explained, editable by non-coders. A local AI model would take hours a day on a laptop. | An AI model per post (LinkedIn approach); local AI model |
 | **Claude Haiku for translation and scene descriptions (first attempt)** | Every piece of text is needed in English and Arabic. Haiku is Anthropic's fastest, lightest model, suited to many short texts; each different text is translated once. Everything else runs locally. | Local translation models (weaker on Gulf Arabic, slow on a laptop) |
 | **Videos: scenes on picture OR text change, plus speech** | Offers often appear as new text on the same background, or are only spoken. A quick local look picks the moments; only those are read. | A frame every N seconds (misses or repeats); every frame to an AI model (LinkedIn approach) |
-| **Uniqueness enforced by the database; every write atomic** | Code can have bugs; a unique key can't be bypassed. Atomic writes stay correct with two collectors today and many workers in production, and carry over unchanged to PostgreSQL. See [5- DEDUPLICATION.md](5-%20DEDUPLICATION.md). | Checking for duplicates in code; cleaning duplicates up afterwards |
+| **Uniqueness enforced by the database; every write atomic** | Code can have bugs; a unique key can't be bypassed. Atomic writes stay correct with two collectors today and many workers in production, and carry over unchanged to PostgreSQL. See [5- DEDUPLICATION.md](5-%20DEDUPLICATION.md). | Checking for duplicates in code; removing duplicates afterwards |
 | **Reposts linked, not deleted** | A repost is a real post with its own engagement; linking keeps the data and still counts the campaign once | Deleting reposts; matching on caption alone (would merge weekly greetings with new pictures) |
 | **Hard rules for every media file** | Whatever Instagram sends (no sound, broken file, music only), each item ends with a recorded outcome and reason; the run never crashes and nothing waits for someone to notice | Fixing each problem after it appears |
 | **Quality checks inside the system** | Mistakes are caught automatically (reference examples, keyword check), not by someone spotting them | Manual review |
 | **One command per run, scheduled by the operating system** | Twice-daily runs need no extra program: a run lock makes the one command safe to start on a schedule (Windows Task Scheduler or cron), set up on the production machine. | A custom scheduler program |
-| **Filter noise at collection; label after** | Garbage never enters the database. Labels stay in the analysis, so a keyword fix re-labels every past post without re-crawling, and a labelling problem can never break collection. | Keeping every candidate and filtering later (stores garbage) |
+| **Filter noise at collection; label after** | Noise never enters the database. Labels stay in the analysis, so a keyword fix re-labels every past post without re-crawling, and a labelling problem can never break collection. | Keeping every candidate and filtering later (stores noise) |
 | **SQLite; bank list as data** | Zero setup and plain SQL (easy move to Postgres); adding a bank = adding an entry | Postgres from day one; banks in code |

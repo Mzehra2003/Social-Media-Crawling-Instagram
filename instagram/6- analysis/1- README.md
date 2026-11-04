@@ -62,7 +62,7 @@ Four steps, one script each, run in this order by `../3- main.py` after collecti
 
 The Excel export shows the text as **"Text in images/video"** next to each caption and story.
 
-**Speed**, measured on a laptop: under a minute per image, and about 4 to 13 minutes per video. It only reads **new** media, about 30–60 minutes on a normal day. By default it covers posts from the **last 14 days**; `--all` reads older media too (hours the first time).
+**Speed**, measured on a laptop: under a minute per image, and about 4 to 13 minutes per video. It only reads media not read yet, newest first, about 30–60 minutes on a normal day. Each run stops after **6 hours** (`ANALYSIS_MAX_HOURS`) and the rest carries over; `--all` reads everything left in one go.
 
 ## Step 2 — English + Arabic text tables (`2- text_tables.py` → `text_en`, `text_ar`)
 

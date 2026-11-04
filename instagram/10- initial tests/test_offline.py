@@ -285,7 +285,7 @@ ig_browser.human_pause_ms = lambda: 0
 
 store3 = Store(os.path.join(TMP, "test3.db"))
 collector.store = store3
-asyncio.run(collector.fill([BANK], store3.find_gaps([BANK])))
+asyncio.run(collector.fill([BANK], store3.find_gaps([BANK]), steps=("stories", "profiles", "videos", "mentions")))
 
 check("fill order: stories → profile → missing video",
       order == ["https://www.instagram.com/stories/adcb_official/",
@@ -356,9 +356,14 @@ check("stories have no engagement rows",
 # which posts need comment text
 store6.upsert(dict(base, shortcode="NEWPOST", source="api", comments=5, posted_at_utc=iso_days_ago(1)))
 store6.upsert(dict(base, shortcode="NOCOMM", source="api", comments=0, posted_at_utc=iso_days_ago(4)))
-store6.upsert(dict(base, shortcode="TOOOLD", source="api", comments=9, posted_at_utc=iso_days_ago(30)))
-due = [p["shortcode"] for p in store6.posts_needing_comments({"adcb"})]
-check("comments due: 2+ days old, has comments, within 14 days", due == ["P1"])
+store6.upsert(dict(base, shortcode="OLDPOST", source="api", comments=9, posted_at_utc=iso_days_ago(30)))
+due = store6.posts_needing_comments({"adcb"})
+check("comments due: 2+ days old with comments, recent posts first; older ones never read are the backlog",
+      [(p["shortcode"], p["backlog"]) for p in due] == [("P1", False), ("OLDPOST", True)])
+for _ in range(config.COMMENT_VISIT_ATTEMPTS):
+    store6.comment_visit_started("posts", "OLDPOST")
+check("…a post that can't be read is given up on after the set number of visits",
+      [p["shortcode"] for p in store6.posts_needing_comments({"adcb"})] == ["P1"])
 store6.save_comments("P1", "adcb", [])
 check("…not due again right after collecting", store6.posts_needing_comments({"adcb"}) == [])
 store6.db.execute("UPDATE posts SET posted_at_utc=?, comments_checked_at_utc=? WHERE shortcode='P1'",
@@ -426,14 +431,14 @@ SEARCH = {"data": {"xdt_fbsearch__top_serp_graphql": {"edges": [
     {"node": {"code": "SUB", "taken_at": 1793000000, "user": {"username": "adcb_careers"},
               "caption": {"text": "Join ADCB"}, "image_versions2": {"candidates": [{"url": "u"}]}}},
     {"node": {"code": "TAG1", "taken_at": 1793000000, "user": {"username": "partner_co"},
-              "caption": {"text": "Great evening"}, "usertags": {"in": [{"user": {"username": "adcb"}}]},
+              "caption": {"text": "Great evening at the branch"}, "usertags": {"in": [{"user": {"username": "adcb"}}]},
               "image_versions2": {"candidates": [{"url": "u"}]}}},
 ]}},
     "xdt_api__v1__feed__timeline__connection": {"edges": [{"node": {"media": {
         "code": "FEED", "taken_at": 1, "user": {"username": "random"}, "caption": {"text": "ADCB"},
         "image_versions2": {"candidates": [{"url": "u"}]}}}}]}}
 TAGGED = {"data": {"xdt_api__v1__usertags__user_id__feed_connection": {"edges": [
-    {"node": {"code": "OLDTAG", "user": {"username": "abudhabigp"}, "caption": {"text": "Partnership!"},
+    {"node": {"code": "OLDTAG", "user": {"username": "abudhabigp"}, "caption": {"text": "Partnership with the bank!"},
               "image_versions2": {"candidates": [{"url": "u"}]}, "like_count": 339}}]}}}
 
 # the collector saves only posts that pass the noise rules (pipeline/mention_filter.py;
@@ -446,8 +451,83 @@ config.BANKS = real_banks
 check("a post that names the bank is saved", "RUN1" in found and found["RUN1"]["author"] == "runner_x")
 check("noise is never saved", "NOISE" not in found)
 check("the bank's own posts and sub-brand accounts are not 'others'", "OWN" not in found and "SUB" not in found)
-check("a post that tags the bank is saved even without naming it", "TAG1" in found)
+check("a post that tags the bank and is about banking is saved even without naming it", "TAG1" in found)
 check("home-feed recommendations are ignored", "FEED" not in found)
+check("the post records whether it names or only tags the bank",
+      found["RUN1"]["matched_on"] == "name" and found["TAG1"]["matched_on"] == "tag")
+config.BANKS = [MBANK]
+OLD_POST = {"data": {"xdt_fbsearch__top_serp_graphql": {"edges": [
+    {"node": {"code": "OLDONE", "taken_at": 1500000000, "user": {"username": "runner_x"}, "caption": {"text": "ADCB account"},
+              "image_versions2": {"candidates": [{"url": "u"}]}}}]}}}
+check("a post older than the age limit is not saved", ig_browser.mentions_from_captured(captured(OLD_POST), "search", MBANK) == [])
+config.BANKS = real_banks
+check("posting date read from a real shortcode, nothing from anything else",
+      ig_browser.date_from_shortcode("DR-hGyGjGrU")[:10] == "2025-12-07" and ig_browser.date_from_shortcode("OLDTAG") is None)
+check("one search per bank per run, in turn",
+      len(ig_browser.search_of_today(["a", "b", "c"])) == 1 and ig_browser.search_of_today(None) == [])
+rich = json.loads(ig_browser.extras({
+    "usertags": {"in": [{"user": {"username": "friend"}}]}, "location": {"name": "Dubai Mall"}, "video_duration": 12.5,
+    "clips_metadata": {"music_info": {"music_asset_info": {"title": "Song", "display_artist": "Singer"}}},
+    "original_width": 1080, "original_height": 1350,
+    "carousel_media": [{"accessibility_caption": "Photo one"}, {"accessibility_caption": "Photo two"}]}))
+check("extras: tagged people, place, music, length, size, picture descriptions",
+      rich == {"tagged": ["friend"], "location": "Dubai Mall", "music": "Song — Singer", "duration_s": 12.5,
+               "size": "1080x1350", "picture_descriptions": ["Photo one", "Photo two"]})
+
+# comments on posts by others
+from pipeline import mention_filter as mf  # noqa: E402
+ADCB = config.BANKS_BY_ID["adcb"]
+keep = lambda text, only=True, parents=(), **c: mf.keep_reason(dict(c, text=text), ADCB, only, set(parents))  # noqa: E731
+check("comment that tags or names the bank: kept, even on a post about several banks",
+      keep("@adcb please answer", only=False) == "names the bank" and keep("adcb closed my account", only=False) == "names the bank")
+check("real comment on a post about only this bank: kept; about several banks: not",
+      keep("same thing happened to me") == "on a post about this bank" and keep("same thing happened to me", only=False) is None)
+check("a question counts as real, even in one word", keep("Rate?") == "on a post about this bank")
+check("reply in a kept thread: kept", keep("me too, for weeks now", only=False, parents=["p1"], parent_id="p1") == "reply in a kept thread")
+check("tags only, empty praise, emojis, adverts: not kept",
+      [keep(t) for t in ("@friend @friend2", "Congratulations", "🔥🔥", "Nice", "promote it on @shop")] == [None] * 5)
+check("an advert is not kept even if it names the bank", keep("adcb send pic to @shop") is None)
+check("the bank's own reply is always kept", keep("👍", only=False, is_bank=True) == "bank's own")
+check("a comment on one bank's post can name another", mf.banks_named("@fabconnects is better than ADCB") == ["fab", "adcb"])
+check("the everyday word 'fab' in a comment is not the bank", mf.banks_named("looking fab") == [])
+
+many = {"data": {"comments": [
+    {"pk": str(n), "user": {"username": f"u{n}"}, "created_at": 1793000000 + n, "text": "@friend" if n % 2 else f"real comment {n}"}
+    for n in range(config.COMMENTS_MAX_PER_POST * 2)]}}
+capped = ig_browser.comments_from_captured(captured(many), "adcb")
+check("over the cap: real comments are kept ahead of ones that only tag a friend",
+      len(capped) == config.COMMENTS_MAX_PER_POST and not any(c["text"] == "@friend" for c in capped))
+
+visit = lambda name, backlog=False: {"shortcode": name, "backlog": backlog}  # noqa: E731
+config_reserved, config.MENTION_COMMENT_VISITS = config.MENTION_COMMENT_VISITS, 2
+order = ig_browser.comment_visit_order([visit("new1"), visit("new2"), visit("new3"), visit("old", True)],
+                                       [{"shortcode": "o1"}, {"shortcode": "o2"}, {"shortcode": "o3"}], 4)
+config.MENTION_COMMENT_VISITS = config_reserved
+check("comment visits: recent bank posts, the reserved posts by others, then the rest",
+      [v["shortcode"] for v in order] == ["new1", "new2", "o1", "o2", "new3", "old", "o3"])
+
+store_mc = Store(os.path.join(TMP, "mention_comments.db"))
+store_mc.save_mentions([dict(shortcode="MC", bank_id=b, author="x", found_via="search", kind="image",
+                             posted_at_utc=iso_days_ago(10), caption="ADCB and FAB", likes=1, comments=3, matched_on="name")
+                        for b in ("adcb", "fab")])
+due_mc = store_mc.mentions_needing_comments({"adcb", "fab"})
+check("a post by others about two banks is visited once", len(due_mc) == 1 and sorted(due_mc[0]["bank_ids"]) == ["adcb", "fab"])
+row = {"comment_id": "c1", "text": "adcb and fab", "kept_because": "names the bank"}
+check("comments on posts by others: one row per comment and bank, seen again is only refreshed",
+      store_mc.save_mention_comments("MC", {"adcb": [row], "fab": [row]}) == 2
+      and store_mc.save_mention_comments("MC", {"adcb": [row], "fab": [row]}) == 0
+      and store_mc.db.execute("SELECT COUNT(*) FROM mention_comments").fetchone()[0] == 2)
+check("…and the post isn't due again", store_mc.mentions_needing_comments({"adcb", "fab"}) == [])
+checking = [m for m in store_mc.mentions_to_check() if m["bank_id"] == "adcb"][0]
+store_mc.save_relevance(checking, False, "Only an address.")
+store_mc.save_relevance([m for m in store_mc.mentions_to_check() if m["bank_id"] == "fab"][0], True, "About the bank.")
+check("a post naming the bank only in passing leaves mentions with its comments, and the reason is kept",
+      store_mc.db.execute("SELECT COUNT(*) FROM mentions WHERE bank_id='adcb'").fetchone()[0] == 0
+      and store_mc.db.execute("SELECT COUNT(*) FROM mention_comments WHERE bank_id='adcb'").fetchone()[0] == 0
+      and store_mc.db.execute("SELECT why FROM mentions_not_about").fetchone()[0] == "Only an address.")
+check("…a search finding it again doesn't bring it back, and a confirmed post isn't asked about again",
+      store_mc.save_mentions([dict(checking)]) == 0 and store_mc.mentions_to_check() == [])
+store_mc.close()
 check("Tagged tab: posts there count as tagging the bank, even without a posting time",
       [m["shortcode"] for m in tagged] == ["OLDTAG"] and tagged[0]["posted_at_utc"] is None
       and tagged[0]["likes"] == 339 and tagged[0]["found_via"] == "tagged")
@@ -562,12 +642,34 @@ with unattended.run_lock():
         check("run lock: a second run while one is in progress stops", e.code == 0)
 check("run lock: released when the run ends", not os.path.exists(config.RUN_LOCK_FILE))
 
-open(config.RUN_LOCK_FILE, "w").close()
-old = time.time() - (config.RUN_LOCK_HOURS + 1) * 3600
-os.utime(config.RUN_LOCK_FILE, (old, old))
+open(config.RUN_LOCK_FILE, "w").close()   # what a run that died leaves behind: a file, with no lock on it
 with unattended.run_lock():
     taken_over = True
-check("run lock: a lock left by a run that died is taken over", taken_over)
+check("run lock: a file left by a run that died doesn't block the next one", taken_over)
+
+# a run killed outright (what a restart does): the system releases the lock at once
+import subprocess  # noqa: E402
+holder = subprocess.Popen([sys.executable, "-c", f"""
+import sys, time
+sys.path.insert(0, {os.path.dirname(os.path.abspath(config.__file__))!r})
+import config
+config.RUN_LOCK_FILE = {config.RUN_LOCK_FILE!r}
+from pipeline import unattended
+with unattended.run_lock():
+    print("locked", flush=True)
+    time.sleep(120)
+"""], stdout=subprocess.PIPE, text=True)
+holder.stdout.readline()
+try:
+    with unattended.run_lock():
+        check("run lock: held by another process, this one stops", False)
+except SystemExit as e:
+    check("run lock: held by another process, this one stops", e.code == 0)
+holder.kill()
+holder.wait()
+with unattended.run_lock():
+    after_kill = True
+check("run lock: free straight away after the run holding it was killed", after_kill)
 
 config.BACKUPS_KEPT = 2
 for minute in range(3):
@@ -598,11 +700,50 @@ check("alert: no address set or unreachable → the run carries on", True)
 # ---------------------------------------------------------
 config.RUN_TIME_UAE = "09:00"
 script = unattended.windows_task_script(r"C:\\py\\python.exe", r"C:\\repo's\\3- main.py", r"C:\\repo's", 9, 5)
-check("schedule, Windows: daily at the set time, catches up if the machine was off, wakes it, never runs twice",
-      "-Daily -At 09:05" in script and "-StartWhenAvailable" in script and "-WakeToRun" in script
-      and "-MultipleInstances IgnoreNew" in script and "repo''s" in script)
-line = unattended.cron_line("/usr/bin/python3", "/opt/repo/instagram/3- main.py", "/opt/repo", 5, 0)
-check("schedule, Linux / Mac: daily at the set time", line.startswith("0 5 * * * cd ") and unattended.CRON_TAG in line)
+check("schedule, Windows: daily at the set time, wakes the machine, catches up when it was off, never runs twice",
+      "-Daily -At 09:05" in script and "-StartWhenAvailable" in script and script.count("-WakeToRun") == 1
+      and script.count("-MultipleInstances IgnoreNew") == 2 and "repo''s" in script and "--if-due" in script)
+check("schedule, Windows: tried again every hour and at logon, without waking the machine for it",
+      "-RepetitionInterval (New-TimeSpan -Hours 1)" in script and "-AtLogOn" in script and "$hourly,$logon" in script)
+line = unattended.cron_line("/usr/bin/python3", "/opt/repo/instagram/3- main.py", "/opt/repo")
+check("schedule, Linux / Mac: tried every hour", line.startswith("0 * * * * cd ") and "--if-due" in line and unattended.CRON_TAG in line)
+
+# does the daily run start? (the schedule starts it every hour)
+from datetime import datetime, timedelta, timezone  # noqa: E402
+config.RUN_STATE_FILE = os.path.join(TMP, "run_state.json")
+at = lambda text: datetime.fromisoformat(text + "+04:00")  # noqa: E731   (UAE time)
+check("before the day's run time, the run it's waiting for is yesterday's",
+      unattended.latest_run_time(at("2026-11-05T08:59:00")).isoformat()[:10] == "2026-11-04"
+      and unattended.latest_run_time(at("2026-11-05T09:00:00")).isoformat()[:10] == "2026-11-05")
+check("a day with no run yet: due", unattended.run_decision({}, at("2026-11-05T09:00:00")) == "run")
+gap = unattended.attempt_started(at("2026-11-05T09:00:00"))
+check("the machine restarted in the middle of the run: due again next hour",
+      gap == [] and unattended.run_decision(unattended.read_state(), at("2026-11-05T10:00:00")) == "run")
+unattended.attempt_started(at("2026-11-05T10:00:00"))
+unattended.attempt_finished(at("2026-11-05T12:00:00"), at("2026-11-05T10:00:00"))
+check("finished: not due again that day, however often it's started",
+      unattended.run_decision(unattended.read_state(), at("2026-11-05T20:00:00")) == "done"
+      and unattended.run_decision(unattended.read_state(), at("2026-11-06T08:30:00")) == "done")
+check("…and due again the next day", unattended.run_decision(unattended.read_state(), at("2026-11-06T09:00:00")) == "run")
+check("a machine off for a whole day: run as soon as it's back, and the team is told about the gap",
+      unattended.run_decision(unattended.read_state(), at("2026-11-07T15:00:00")) == "run"
+      and "2026-11-05" in unattended.attempt_started(at("2026-11-07T15:00:00"))[0])
+for hour in ("16", "17"):
+    unattended.attempt_started(at(f"2026-11-07T{hour}:00:00"))
+check("a run that keeps crashing stops after the set number of attempts…",
+      unattended.run_decision(unattended.read_state(), at("2026-11-07T18:00:00")) == "gave up")
+check("…and tries again the next day", unattended.run_decision(unattended.read_state(), at("2026-11-08T09:00:00")) == "run")
+ran = []
+config.ALERT_WEBHOOK_URL = None
+unattended.run_if_due(at("2026-11-08T09:00:00"), lambda: ran.append(1) or 0)
+unattended.attempt_finished(at("2026-11-08T10:00:00"), at("2026-11-08T09:00:00"))
+unattended.run_if_due(at("2026-11-08T11:00:00"), lambda: ran.append(1) or 0)
+check("--if-due: runs when due, does nothing once the day's run is done", ran == [1])
+check("an unreadable state file means a run, not a missed day",
+      unattended.run_decision({}, at("2026-11-08T11:00:00")) == "run")
+with unattended.keep_awake():
+    awake = True
+check("the machine can be kept awake during a run", awake)
 other = "15 3 * * * /usr/bin/other-job"
 check("schedule: other cron jobs are kept, ours is replaced, not repeated",
       unattended.crontab_with(f"{other}\n{line}\n", line) == f"{other}\n{line}\n"

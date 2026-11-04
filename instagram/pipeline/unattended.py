@@ -3,6 +3,8 @@
 # =========================================================
 # Used by 3- main.py:
 #   run_lock()         only one run at a time (a scheduled run never overlaps one still going)
+#   keep_awake()       the machine doesn't go to sleep during a run
+#   run_if_due()       the daily run happens once a day, however often it is started
 #   alert(lines)       a message to the team when a run needs attention (optional webhook)
 #   backup_database()  a copy of the database after every run, newest BACKUPS_KEPT kept
 #   delete_old_files() logs and failure screenshots older than LOGS_KEPT_DAYS deleted
@@ -11,8 +13,10 @@
 #   install_schedule() the daily run on this machine, with the operating system's own
 #   remove_schedule()  scheduler (Windows Task Scheduler, or cron on Linux / Mac)
 # =========================================================
+import ctypes
 import glob
 import importlib.util
+import json
 import os
 import platform
 import sqlite3
@@ -20,7 +24,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -30,32 +34,205 @@ import config
 @contextmanager
 def run_lock():
     """
-    Only one run at a time. The lock is a file in 8- data/ that exists while a run is in
-    progress; a second run that finds it stops straight away. A lock older than RUN_LOCK_HOURS
-    was left by a run that died (power cut, crash), and is taken over.
+    Only one run at a time. The run holds an operating-system lock on a file in 8- data/; a second
+    run that can't get it stops straight away. If the run dies (a restart, a power cut, a crash),
+    the system releases the lock by itself, so the next attempt isn't blocked.
     """
 
-    path = config.RUN_LOCK_FILE
+    handle = open(config.RUN_LOCK_FILE, "a+")
 
     try:
-        handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)   # atomic: only one run can create it
-    except FileExistsError:
-        hours = (time.time() - os.path.getmtime(path)) / 3600
-        if hours < config.RUN_LOCK_HOURS:
-            print(f"ℹ️  Another run is still in progress (started {hours:.1f} h ago) — this one stops.", flush=True)
-            sys.exit(0)
-        os.remove(path)
-        handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-
-    os.write(handle, f"run started {datetime.now():%Y-%m-%d %H:%M}, process {os.getpid()}\n".encode())
-
-    os.close(handle)
+        _lock(handle)
+    except OSError:
+        handle.close()
+        print("ℹ️  Another run is still in progress — this one stops.", flush=True)
+        sys.exit(0)
 
     try:
         yield
     finally:
-        if os.path.exists(path):
-            os.remove(path)
+        handle.close()   # also releases the lock
+        try:
+            os.remove(config.RUN_LOCK_FILE)
+        except OSError:
+            pass         # another run has just taken it
+
+
+def _lock(handle):
+
+    if os.name == "nt":
+        import msvcrt
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@contextmanager
+def keep_awake():
+    """A laptop going to sleep halfway would pause the run: Windows and Mac are told to stay awake
+    until it ends. The screen can still turn off."""
+
+    caffeinate = None
+
+    if os.name == "nt":
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)   # continuous + system required
+    elif platform.system() == "Darwin":
+        caffeinate = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+
+    try:
+        yield
+    finally:
+        if os.name == "nt":
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+        elif caffeinate:
+            caffeinate.terminate()
+
+
+# =========================================================
+# IS A RUN DUE? (3- main.py --if-due)
+# =========================================================
+# The operating system starts --if-due every hour. Each run is "the daily run for" the latest
+# RUN_TIME_UAE that has passed. It runs unless that one is done, so a day isn't lost to a machine
+# that was off, a restart in the middle of a run, or a crash: the next hour simply tries again.
+def latest_run_time(now):
+    """The latest daily run time that has passed (UTC-aware datetime in UAE time)."""
+
+    hour, minute = map(int, config.RUN_TIME_UAE.split(":"))
+
+    today = now.astimezone(config.UAE).replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+    return today if today <= now else today - timedelta(days=1)
+
+
+def read_state():
+    try:
+        with open(config.RUN_STATE_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(state):
+    """Replaces the file in one step, so a crash can't leave half of it."""
+
+    temporary = config.RUN_STATE_FILE + ".tmp"
+
+    with open(temporary, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1)
+
+    os.replace(temporary, config.RUN_STATE_FILE)
+
+
+def run_decision(state, now):
+    """"run" / "done" (today's is finished) / "gave up" (RUN_ATTEMPTS_PER_DAY attempts all crashed)."""
+
+    slot = latest_run_time(now).isoformat()
+
+    if state.get("done_for") == slot:
+        return "done"
+
+    if state.get("attempts_for") == slot and state.get("attempts", 0) >= config.RUN_ATTEMPTS_PER_DAY:
+        return "gave up"
+
+    return "run"
+
+
+def attempt_started(now):
+    """Record an attempt. Returns what needs attention: the gap, if the last complete run is too long ago."""
+
+    state = read_state()
+
+    slot = latest_run_time(now).isoformat()
+
+    state["attempts"] = state.get("attempts", 0) + 1 if state.get("attempts_for") == slot else 1
+
+    state["attempts_for"] = slot
+
+    write_state(state)
+
+    last = state.get("last_complete_at")
+
+    if last and now - datetime.fromisoformat(last) > timedelta(hours=config.RUN_GAP_ALERT_HOURS):
+        return [f"The last complete run was at {datetime.fromisoformat(last).astimezone(config.UAE):%Y-%m-%d %H:%M} UAE: "
+                "stories that expired in between are lost; everything else is caught up"]
+
+    return []
+
+
+def attempt_finished(now, started):
+    """Today's run is done (or stopped because a person must act: repeating it wouldn't help)."""
+
+    state = read_state()
+
+    state["done_for"] = latest_run_time(started).isoformat()
+
+    state["last_complete_at"] = now.isoformat()
+
+    write_state(state)
+
+
+def heartbeat():
+    """Tell an outside monitor the run finished (HEARTBEAT_URL in .env). If this machine is off, it can't
+    say so itself; a service such as healthchecks.io alerts the team when the call doesn't arrive."""
+
+    if not config.HEARTBEAT_URL:
+        return
+
+    try:
+        requests.get(config.HEARTBEAT_URL, timeout=30)
+    except requests.RequestException as e:
+        print(f"⚠️  Heartbeat could not be sent ({e}).", flush=True)
+
+
+def run_if_due(now, run):
+    """--if-due: start the run if it's due. A run that keeps crashing is reported once, not repeated."""
+
+    state = read_state()
+
+    decision = run_decision(state, now)
+
+    if decision == "run":
+        return run()
+
+    if decision == "gave up" and state.get("reported_for") != state["attempts_for"]:
+        alert([f"The daily run crashed {config.RUN_ATTEMPTS_PER_DAY} times today and won't be tried again until "
+               "tomorrow: see 8- data/logs/"])
+        state["reported_for"] = state["attempts_for"]
+        write_state(state)
+
+    return 0
+
+
+def status():
+    """--status: is the daily run registered, and when was the last complete run."""
+
+    state = read_state()
+
+    last = state.get("last_complete_at")
+
+    now = datetime.now(timezone.utc)
+
+    print(f"Last complete run: {datetime.fromisoformat(last).astimezone(config.UAE):%Y-%m-%d %H:%M} UAE" if last
+          else "Last complete run: none yet")
+
+    print(f"Today's run ({latest_run_time(now):%Y-%m-%d %H:%M} UAE): {run_decision(state, now)}"
+          f" — attempts: {state.get('attempts', 0) if state.get('attempts_for') == latest_run_time(now).isoformat() else 0}"
+          f" of {config.RUN_ATTEMPTS_PER_DAY}")
+
+    if platform.system() == "Windows":
+        names = ", ".join(f"'{n}'" for n in (TASK_NAME, RETRY_TASK_NAME))
+        registered = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                     f"Get-ScheduledTask -TaskName {names} | ForEach-Object {{ $_.TaskName + ': ' + $_.State }}"],
+                                    capture_output=True, text=True).stdout.strip()
+    else:
+        current = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
+        registered = "\n".join(row for row in current.splitlines() if CRON_TAG in row)
+
+    print(registered or "❌ The daily run is NOT registered on this machine: run 3- main.py --schedule")
+
+    return 0
 
 
 def alert(lines):
@@ -112,6 +289,8 @@ def delete_old_files():
 # =========================================================
 TASK_NAME = "Instagram crawler"
 
+RETRY_TASK_NAME = "Instagram crawler (catch up)"
+
 CRON_TAG = "# instagram-crawler"
 
 
@@ -136,6 +315,9 @@ def setup_problems():
     if not config.ALERT_WEBHOOK_URL:
         worth_knowing.append("No ALERT_WEBHOOK_URL in instagram/.env: problems appear only in the run summary log")
 
+    if not config.HEARTBEAT_URL:
+        worth_knowing.append("No HEARTBEAT_URL in instagram/.env: nobody is told if this machine stays off")
+
     return must_fix, worth_knowing
 
 
@@ -150,27 +332,39 @@ def local_run_time():
 
 
 def windows_task_script(python, main_script, working_dir, hour, minute):
-    """PowerShell that registers the daily task. A run missed because the machine was off starts
-    as soon as it is back on; the machine wakes for it; a run in progress is never started twice."""
+    """
+    PowerShell that registers two tasks, both running --if-due, which does nothing if today's run is
+    done. The daily task wakes the machine for the run. The other one tries every hour and at logon
+    without waking it, which catches up after a machine that was off or a run that died.
+    """
 
     quote = lambda text: "'" + text.replace("'", "''") + "'"   # noqa: E731
 
+    def settings(wake):
+        return ("New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable "
+                + ("-WakeToRun " if wake else "")
+                + "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew "
+                f"-ExecutionTimeLimit (New-TimeSpan -Hours {config.RUN_TIME_LIMIT_HOURS})")
+
     return (
         f"$action = New-ScheduledTaskAction -Execute {quote(python)} "
-        f"-Argument {quote(chr(34) + main_script + chr(34))} -WorkingDirectory {quote(working_dir)}; "
-        f"$trigger = New-ScheduledTaskTrigger -Daily -At {hour:02d}:{minute:02d}; "
-        "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries "
-        "-DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew "
-        f"-ExecutionTimeLimit (New-TimeSpan -Hours {config.RUN_LOCK_HOURS}); "
-        f"Register-ScheduledTask -TaskName {quote(TASK_NAME)} -Action $action -Trigger $trigger "
-        "-Settings $settings -Force | Out-Null"
+        f"-Argument {quote(chr(34) + main_script + chr(34) + ' --if-due')} -WorkingDirectory {quote(working_dir)}; "
+        f"$daily = New-ScheduledTaskTrigger -Daily -At {hour:02d}:{minute:02d}; "
+        "$hourly = New-ScheduledTaskTrigger -Once -At 00:30 -RepetitionInterval (New-TimeSpan -Hours 1); "
+        "$logon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME; "
+        f"Register-ScheduledTask -TaskName {quote(TASK_NAME)} -Action $action -Trigger $daily "
+        f"-Settings ({settings(True)}) -Force | Out-Null; "
+        f"Register-ScheduledTask -TaskName {quote(RETRY_TASK_NAME)} -Action $action -Trigger $hourly,$logon "
+        f"-Settings ({settings(False)}) -Force | Out-Null"
     )
 
 
-def cron_line(python, main_script, working_dir, hour, minute):
+def cron_line(python, main_script, working_dir):
+    """Every hour: --if-due does nothing if today's run is done, so a missed run is caught up."""
+
     log_file = os.path.join(config.LOG_DIR, "scheduled_runs.log")
 
-    return (f'{minute} {hour} * * * cd "{working_dir}" && "{python}" "{main_script}" '
+    return (f'0 * * * * cd "{working_dir}" && "{python}" "{main_script}" --if-due '
             f'>> "{log_file}" 2>&1 {CRON_TAG}')
 
 
@@ -214,13 +408,14 @@ def install_schedule():
             subprocess.run(["powershell", "-NoProfile", "-Command",
                             windows_task_script(sys.executable, main_script, working_dir, hour, minute)], check=True)
         else:
-            _write_crontab(cron_line(sys.executable, main_script, working_dir, hour, minute))
+            _write_crontab(cron_line(sys.executable, main_script, working_dir))
     except (OSError, subprocess.CalledProcessError) as e:
         print(f"❌ Could not register the daily run: {e}")
         return 1
 
     print(f"✅ Daily run registered: every day at {hour:02d}:{minute:02d} on this machine's clock "
-          f"({config.RUN_TIME_UAE} UAE). The machine must be on, with its user logged in.")
+          f"({config.RUN_TIME_UAE} UAE), tried again every hour until it has finished. "
+          "The machine must be on, with its user logged in. Check it any time with --status.")
 
     return 0
 
@@ -230,7 +425,8 @@ def remove_schedule():
 
     if platform.system() == "Windows":
         done = subprocess.run(["powershell", "-NoProfile", "-Command",
-                               f"Unregister-ScheduledTask -TaskName '{TASK_NAME}' -Confirm:$false"]).returncode == 0
+                               f"Unregister-ScheduledTask -TaskName '{TASK_NAME}','{RETRY_TASK_NAME}' -Confirm:$false"]
+                              ).returncode == 0
     else:
         _write_crontab(None)
         done = True

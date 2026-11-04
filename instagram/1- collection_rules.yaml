@@ -7,6 +7,7 @@
 # │ WHAT   1. Banks: which banks to track, their accounts and names.        │
 # │        2. Noise rules: when a post by someone else counts as being      │
 # │           about a bank (e.g. "Adib" is also a first name).              │
+# │        3. Noise rules: which comments on those posts are kept.          │
 # │ NOTE   Changes apply from the next crawl on; posts already collected    │
 # │        stay as they are. No code changes needed.                        │
 # └─────────────────────────────────────────────────────────────────────────┘
@@ -33,12 +34,14 @@
 #     own_accounts   the bank's other accounts (country, sub-brands) —
 #                    never counted as "posts by others"
 #     mentions:      posts by other users about the bank
-#       search        Instagram searches (hashtags work; "@name" doesn't)
+#       search        Instagram searches, one per run in turn (a hashtag or the
+#                     bank's name; "@name" doesn't work)
 #       words         names of the bank; a post counts if it tags the bank
-#                     or uses one of these ("#fab" is mostly "fabulous", so
-#                     FAB uses its full name)
+#                     or uses one of these
 #       common_words  names that are also first names or everyday words
 #                     ("Adib") — count only with a word from section 2
+#       capital_words names that mean the bank only in capitals ("FAB", not
+#                     "fab") — count only with a banking word from section 2
 # Main UAE accounts only; country, careers and customer-care accounts excluded.
 # Handles verified 2026-10-26 against each bank's own website.
 # =========================================================
@@ -55,8 +58,8 @@ banks:
       stories: true
       own_accounts: [adibegypt]
       mentions:
-        search: ["#adib"]
-        words: [abu dhabi islamic bank, adib bank, "مصرف أبوظبي الإسلامي"]
+        search: ["#adib", "abu dhabi islamic bank", "مصرف أبوظبي الإسلامي"]
+        words: [abu dhabi islamic bank, adib bank, adibabudhabi, "مصرف أبوظبي الإسلامي"]
         common_words: [adib, "أديب"]
 
   - id: emirates_nbd
@@ -71,7 +74,7 @@ banks:
       stories: true
       own_accounts: [emiratesnbd_egy]
       mentions:
-        search: ["#emiratesnbd"]
+        search: ["#emiratesnbd", "emirates nbd", "بنك الإمارات دبي الوطني"]
         words: [emirates nbd, emiratesnbd, enbd, "الإمارات دبي الوطني"]
 
   - id: fab
@@ -85,8 +88,9 @@ banks:
       handle: fabconnects        # from bankfab.com
       stories: true
       mentions:
-        search: ["#firstabudhabibank"]
-        words: [first abu dhabi bank, first abudhabi bank, firstabudhabibank, "بنك أبوظبي الأول"]
+        search: ["#firstabudhabibank", "first abu dhabi bank", "بنك أبوظبي الأول"]
+        words: [first abu dhabi bank, first abudhabi bank, firstabudhabibank, fab bank, "بنك أبوظبي الأول"]
+        capital_words: [FAB]
 
   - id: mashreq
     name: Mashreq
@@ -100,8 +104,8 @@ banks:
       stories: true
       own_accounts: [mashreqneo, mashreqpakistan, mashreqegypt, mashreqbank_egypt, mashreqbankqatar]
       mentions:
-        search: ["#mashreq"]
-        words: [mashreq, "بنك المشرق"]
+        search: ["#mashreq", "mashreq bank", "بنك المشرق"]
+        words: [mashreq, mashreqbank, "بنك المشرق"]
         common_words: ["المشرق"]
 
   - id: adcb
@@ -115,7 +119,7 @@ banks:
       handle: adcb               # listed on adcb.com
       stories: true
       mentions:
-        search: ["#adcb"]
+        search: ["#adcb", "abu dhabi commercial bank", "بنك أبوظبي التجاري"]
         words: [adcb, abu dhabi commercial bank, "بنك أبوظبي التجاري"]
 
 
@@ -123,9 +127,38 @@ banks:
 # 2. NOISE RULES — posts by others
 # =========================================================
 # A bank named only by a common word ("Adib") needs a banking or UAE word in
-# the post; a bank named only in hashtags (#adcb on a metro photo) needs a
-# banking word. Posts by the bank's own accounts never count.
+# the post; a bank named only in hashtags (#adcb on a metro photo) or only tagged
+# in the picture (a sponsor on a football result) needs a banking word.
+# Posts by the bank's own accounts never count.
 # =========================================================
 mention_context:
-  banking: [bank, banking, card, account, finance, financing, mortgage, loan, cashback, profit, stock, investor, branch, atm, salary, deposit, payment, "بنك", "مصرف", "بطاقة", "حساب", "تمويل", "قرض", "أرباح", "سهم", "فرع"]
-  uae: [uae, abu dhabi, dubai, al ain, emirates, emirati, "الإمارات", "أبوظبي", "دبي", "العين"]
+  banking: [bank, banker, banking, card, cardholder, account, finance, financing, mortgage, loan, cashback, profit, stock, investor, branch, atm, salary, deposit, payment, ceo, colleague, final day, "بنك", "مصرف", "بطاقة", "حساب", "تمويل", "قرض", "أرباح", "سهم", "فرع"]
+  uae: [uae, abu dhabi, dubai, al ain, emirates, emirati, "🇦🇪", "الإمارات", "أبوظبي", "دبي", "العين"]
+
+# A post with any of these is never about the bank, even if it names or tags it.
+# The collection log counts each kind, so a rule that rejects too much shows up.
+# What passes gets one more check by Haiku in the analysis (a bank named only in
+# passing), recorded in the table mentions_not_about.
+mention_reject:
+  job adverts: [hiring, vacancy, vacancies, job alert, job opening, walk-in interview, "وظائف", "توظيف", "فرصة عمل"]
+  trading adverts: [cfd]
+  a place, not the bank: [adcb metro, metro station, near adcb, bedspace, bed space, partition, maid room, "قريب مصرف", "قريب بنك", "قرب بنك", "خلف مصرف", "خلف بنك", "مقابل مصرف", "مقابل بنك", "بجانب مصرف", "بجانب بنك", "بجوار مصرف", "بجوار بنك"]
+  another meaning of the name: [mashreq university, encuentro de danzas, "prénom", first name, "معنى اسم", adib petrochemical]
+
+# A post about the bank's business in another country is out of scope (UAE banks
+# only), unless it also has a UAE word from section 2.
+other_country: [egypt, pakistan, cairo, karachi, mashreq india, mashreq oman, fab ksa, "مصر", "القاهرة"]
+
+
+# =========================================================
+# 3. NOISE RULES — comments on posts by others
+# =========================================================
+# Kept when a comment tags or names the bank, replies in such a thread, or is a
+# real comment on a post about only that bank. A real comment has at least 2
+# words or asks something, and isn't one of these.
+# =========================================================
+comment_noise:
+  # adverts and bots
+  spam: [promote it on, send pic, send a pic, dm us, dm for collab, check my page, follow me, follow back, "تابعني"]
+  # praise with nothing to say about the bank
+  praise: [nice, nice post, great, great post, wow, amazing, awesome, love it, so cool, congrats, congratulations, well done, mashallah, masha allah, "ما شاء الله", "ماشاء الله", "مبروك", "الف مبروك"]

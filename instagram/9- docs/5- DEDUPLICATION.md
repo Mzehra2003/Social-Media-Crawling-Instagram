@@ -19,6 +19,8 @@ Identifiers used: the post **shortcode** (`story_<id>` for stories), the **comme
 | `engagement` | reading of a post's numbers, **per collector, per run** | `shortcode + source + run_id` |
 | `comments` | comment or reply | `comment_id` |
 | `mentions` | post by another user, per bank it is about | `shortcode + bank_id` |
+| `mention_comments` | comment on a post by another user, per bank | `comment_id + bank_id` |
+| `mentions_not_about` | post naming a bank only in passing, per bank | `shortcode + bank_id` |
 | `media_text` | image or video read by the analysis | `shortcode + position` |
 | `intel`, `comment_insights` | post | `shortcode` |
 | `mention_insights` | post by others, per bank | `shortcode + bank_id` |
@@ -52,6 +54,10 @@ Caption alone is not enough. ADIB's weekly Friday greeting reuses the same capti
 A collaboration post (for example a bank co-publishing with Forbes Middle East) appears both in the bank's own feed and in searches for the bank. It is stored once, as the bank's own post:
 - a post by others that is already one of that bank's own posts is not saved;
 - if it was saved first, collecting the bank's own post removes it.
+
+## A post about several banks
+
+A post that names two banks is one row per bank in `mentions`, and its page is visited once. A comment on it that names both is one row per bank in `mention_comments`. A post recorded in `mentions_not_about` is not saved in `mentions` again when a later search finds it.
 
 ## Checked on every run
 

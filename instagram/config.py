@@ -66,7 +66,9 @@ EXPORT_FILE = os.path.join(DATA_DIR, "instagram_data.xlsx")   # the one file to 
 
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")                 # a copy of the database after every run
 
-RUN_LOCK_FILE = os.path.join(DATA_DIR, "run.lock")             # exists while a run is in progress
+RUN_LOCK_FILE = os.path.join(DATA_DIR, "run.lock")             # held by the run in progress, released if it dies
+
+RUN_STATE_FILE = os.path.join(DATA_DIR, "run_state.json")      # last complete run, attempts at today's run
 
 LOGIN_DIR = os.path.join(BROWSER_DIR, "4- login")              # never committed
 
@@ -103,7 +105,15 @@ NEEDS_HUMAN_EXIT_CODE = 2          # a collector exits with this when a person m
 # =========================================================
 RUN_TIME_UAE = "09:00"             # the daily run, set up once with: 3- main.py --schedule
 
-RUN_LOCK_HOURS = 12                # a run lock older than this belongs to a run that died, and is taken over
+RUN_TIME_LIMIT_HOURS = 16          # the operating system stops a scheduled run still going after this long
+
+RUN_GAP_ALERT_HOURS = 26           # the team is told when the last complete run is longer ago than this
+
+RUN_ATTEMPTS_PER_DAY = 3           # a scheduled run that crashes is tried again the next hour, this many times
+
+COLLECT_LIMIT_HOURS = 5            # a collector still going after this long has hung, and is stopped
+
+ANALYSIS_STEP_LIMIT_HOURS = 3      # the same for each analysis step after media reading
 
 BACKUPS_KEPT = 14                  # database copies kept in 8- data/backups/ (one per run, newest kept)
 
@@ -121,6 +131,8 @@ IG_BUSINESS_ID = os.getenv("IG_BUSINESS_ID")
 
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")   # Haiku: translation + video scene descriptions
 
+HEARTBEAT_URL = os.getenv("HEARTBEAT_URL")                  # optional: called after every complete run
+
 ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL")   # optional: a Teams / Slack incoming webhook that
                                                      # receives a message when a run needs attention
 
@@ -135,11 +147,20 @@ ENGAGEMENT_TRACK_DAYS = 14         # every run re-reads posts from the last 14 d
 COMMENTS_FIRST_AFTER_DAYS = 2      # collect a post's comment text once it is 2 days old…
 COMMENTS_FINAL_AFTER_DAYS = 7      # …and again at 7 days, when most comments are in
 
-COMMENTS_MAX_PER_POST = 100        # cap per post (giveaway posts can have thousands)
+COMMENTS_MAX_PER_POST = 200        # cap per post (giveaway posts can have thousands): real comments
+                                   # are kept ahead of ones that only tag a friend
 
-COMMENT_REPLY_EXPANSIONS = 10      # "View replies" clicks per post (bank answers are usually replies)
+COMMENT_LOAD_ROUNDS = 15           # "load more" clicks or scrolls per post
+
+COMMENT_VISIT_ATTEMPTS = 3         # a post whose comments can't be read is given up on after this many visits
+
+MENTION_COMMENT_VISITS = 15        # visits per run reserved for comments on posts by others
+
+COMMENT_REPLY_EXPANSIONS = 30      # "View replies" clicks per post, busiest threads first
 
 MENTIONS_EVERY_HOURS = 12          # search for other users' posts about each bank at most every 12h
+
+MENTION_MAX_AGE_DAYS = 365          # posts by others older than this are not collected
 
 MENTION_REPORT_DAYS = 30           # reports show mentions posted in the last 30 days
                                    # (Instagram search returns top posts, not just the newest)
@@ -204,8 +225,8 @@ VIDEO_MAX_READS = 15               # at most this many frames read per video, sp
 WHISPER_MODEL = "small"            # speech-to-text model (local): tiny / base / small / medium
                                    # — bigger is more accurate on Arabic but slower
 
-ANALYSIS_DAYS = 14                 # by default, read media of posts from the last 14 days
-                                   # (older ones: run with --all)
+ANALYSIS_MAX_HOURS = 6             # media reading per run, newest first; the rest carries over to the
+                                   # next run (--all reads everything left, however long it takes)
 
 REPORT_DAYS = 7                    # bank reports cover the last 7 days
 
@@ -262,5 +283,11 @@ COLLECTION_RULES = load_rules()
 BANKS = load_banks(COLLECTION_RULES)
 
 MENTION_CONTEXT = COLLECTION_RULES["mention_context"]   # banking / UAE words for the noise rules
+
+MENTION_REJECT = COLLECTION_RULES["mention_reject"]     # posts that are never about a bank
+
+OTHER_COUNTRY = COLLECTION_RULES["other_country"]       # another country, unless the post has a UAE word
+
+COMMENT_NOISE = COLLECTION_RULES["comment_noise"]       # adverts and empty praise in comments
 
 BANKS_BY_ID = {b["id"]: b for b in BANKS}

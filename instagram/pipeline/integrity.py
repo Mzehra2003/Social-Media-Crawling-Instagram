@@ -16,6 +16,8 @@ UNIQUE_KEYS = {
     "engagement": "shortcode, source, run_id",
     "comments": "comment_id",
     "mentions": "shortcode, bank_id",
+    "mention_comments": "comment_id, bank_id",
+    "mentions_not_about": "shortcode, bank_id",
     "media_text": "shortcode, position",
     "intel": "shortcode",
     "comment_insights": "shortcode",
@@ -33,6 +35,9 @@ LOOSE_ROWS = {
         "SELECT COUNT(*) FROM engagement e WHERE NOT EXISTS (SELECT 1 FROM posts p WHERE p.shortcode = e.shortcode)",
     "comments without their post":
         "SELECT COUNT(*) FROM comments c WHERE NOT EXISTS (SELECT 1 FROM posts p WHERE p.shortcode = c.shortcode)",
+    "comments on posts by others without their post":
+        """SELECT COUNT(*) FROM mention_comments c WHERE NOT EXISTS
+               (SELECT 1 FROM mentions m WHERE m.shortcode = c.shortcode AND m.bank_id = c.bank_id)""",
     "media_text without its media item":
         """SELECT COUNT(*) FROM media_text t WHERE NOT EXISTS
                (SELECT 1 FROM media m WHERE m.shortcode = t.shortcode AND m.position = t.position)""",
@@ -41,6 +46,9 @@ LOOSE_ROWS = {
     "a bank's own post also stored as a post by others":
         """SELECT COUNT(*) FROM mentions m WHERE EXISTS
                (SELECT 1 FROM posts p WHERE p.shortcode = m.shortcode AND p.bank_id = m.bank_id)""",
+    "posts by others also recorded as not about the bank":
+        """SELECT COUNT(*) FROM mentions m WHERE EXISTS
+               (SELECT 1 FROM mentions_not_about n WHERE n.shortcode = m.shortcode AND n.bank_id = m.bank_id)""",
     "text_en rows without their text_ar twin":
         """SELECT COUNT(*) FROM text_en e WHERE NOT EXISTS (SELECT 1 FROM text_ar a
                WHERE (a.run_id, a.post_id, a.bank_id, a.source, a.item_ref)

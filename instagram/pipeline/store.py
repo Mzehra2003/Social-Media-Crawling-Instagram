@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS posts (
     sources           TEXT,               -- every collector that has seen it: "api,browser"
     first_seen_utc    TEXT,
     last_updated_utc  TEXT,
-    comments_checked_at_utc TEXT          -- last time comment text was collected
+    comments_checked_at_utc TEXT,         -- last time comment text was collected
+    comments_attempts INTEGER             -- visits since comment text was last collected
 );
 
 -- engagement over time: one reading per post, per collector, per run
@@ -83,7 +84,42 @@ CREATE TABLE IF NOT EXISTS mentions (
     comments          INTEGER,
     first_seen_utc    TEXT,
     last_seen_utc     TEXT,
+    matched_on        TEXT,               -- name (the post names the bank) / tag (it only tags it)
+    relevance_checked_at_utc TEXT,        -- when Haiku confirmed the post is about the bank
+    comments_checked_at_utc TEXT,         -- last time comment text was collected
+    comments_attempts INTEGER,            -- visits since comment text was last collected
     PRIMARY KEY (shortcode, bank_id)
+);
+
+-- posts by others that name a bank only in passing (Haiku's check, 2- text_tables.py). Never
+-- saved in mentions again if a search finds them again; the reason is kept for checking.
+CREATE TABLE IF NOT EXISTS mentions_not_about (
+    shortcode         TEXT NOT NULL,
+    bank_id           TEXT NOT NULL,
+    author            TEXT,
+    caption           TEXT,
+    why               TEXT,
+    checked_at_utc    TEXT,
+    PRIMARY KEY (shortcode, bank_id)
+);
+
+-- comments on posts by others, per bank they are kept for.
+-- Only comments that pass the noise rules are saved (pipeline/mention_filter.py).
+CREATE TABLE IF NOT EXISTS mention_comments (
+    comment_id        TEXT NOT NULL,
+    shortcode         TEXT NOT NULL,
+    bank_id           TEXT NOT NULL,
+    parent_id         TEXT,               -- set for replies
+    username          TEXT,
+    text              TEXT,
+    created_at_utc    TEXT,
+    likes             INTEGER,
+    replies           INTEGER,
+    is_bank           INTEGER,            -- 1 = written by the bank itself
+    kept_because      TEXT,               -- names the bank / reply in a kept thread /
+                                          -- on a post about this bank / bank's own
+    collected_at_utc  TEXT,
+    PRIMARY KEY (comment_id, bank_id)
 );
 
 -- ANALYSIS (after collection) — text read from inside each image / video,
@@ -155,6 +191,7 @@ CREATE TABLE IF NOT EXISTS mention_insights (
     offers            TEXT,               -- JSON
     segments          TEXT,               -- JSON
     key_message       TEXT,
+    post_type         TEXT,               -- customer / offer / news / employee / partner or event / other
     method            TEXT,
     processed_at_utc  TEXT,
     PRIMARY KEY (shortcode, bank_id)
@@ -177,6 +214,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
 
 CREATE INDEX IF NOT EXISTS idx_engagement ON engagement (shortcode, collected_at_utc);
 CREATE INDEX IF NOT EXISTS idx_comments_post ON comments (shortcode);
+CREATE INDEX IF NOT EXISTS idx_mention_comments_post ON mention_comments (shortcode);
 
 CREATE TABLE IF NOT EXISTS media (
     shortcode      TEXT NOT NULL,
@@ -218,7 +256,7 @@ CREATE TABLE IF NOT EXISTS {table} (
     post_id           TEXT NOT NULL,      -- Instagram shortcode
     bank_id           TEXT NOT NULL,
     source            TEXT NOT NULL,      -- caption / image_text / video_scene / video_speech /
-                                          -- comment / mention_caption
+                                          -- comment / mention_caption / mention_comment
     item_ref          TEXT NOT NULL,      -- image position, scene "1@4.0s", comment_id; '' for captions
     author            TEXT,               -- who wrote it
     is_bank           INTEGER,            -- 1 = written by the bank
@@ -267,6 +305,21 @@ def is_empty(value):
     return value is None or value == ""
 
 
+def comments_due(row, now):
+    """Comments never collected, or collected early and the post is now old enough for the final check."""
+
+    checked = row["comments_checked_at_utc"]
+
+    posted = datetime.fromisoformat(row["posted_at_utc"])
+
+    if now < posted + timedelta(days=config.COMMENTS_FIRST_AFTER_DAYS):
+        return False
+
+    final_due_at = posted + timedelta(days=config.COMMENTS_FINAL_AFTER_DAYS)
+
+    return checked is None or datetime.fromisoformat(checked) < final_due_at <= now
+
+
 class Store:
 
     def __init__(self, db_path=config.DB_PATH):
@@ -305,6 +358,12 @@ class Store:
             ("text_ar", "masked_items", "INTEGER DEFAULT 0"),
             ("media", "picture_hash", "TEXT"),
             ("intel", "repost_of", "TEXT"),
+            ("posts", "comments_attempts", "INTEGER"),
+            ("mentions", "matched_on", "TEXT"),
+            ("mentions", "relevance_checked_at_utc", "TEXT"),
+            ("mentions", "comments_checked_at_utc", "TEXT"),
+            ("mentions", "comments_attempts", "INTEGER"),
+            ("mention_insights", "post_type", "TEXT"),
         ):
             if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -455,6 +514,8 @@ class Store:
         # a bank's own post (incl. a collaboration it co-published) is never also a "post by others"
         self.db.execute("DELETE FROM mentions WHERE shortcode = ? AND bank_id = ?", (shortcode, record["bank_id"]))
 
+        self.db.execute("DELETE FROM mention_comments WHERE shortcode = ? AND bank_id = ?", (shortcode, record["bank_id"]))
+
         # engagement history: one reading per post, per collector, per run (the latest one wins)
         if record.get("kind") != "story" and any(
             record.get(f) is not None for f in ENGAGEMENT_FIELDS
@@ -497,10 +558,44 @@ class Store:
                 )
 
             self.db.execute(
-                "UPDATE posts SET comments_checked_at_utc = ? WHERE shortcode = ?", (now, shortcode)
+                "UPDATE posts SET comments_checked_at_utc = ?, comments_attempts = 0 WHERE shortcode = ?", (now, shortcode)
             )
 
         return len({c["comment_id"] for c in comments} - known)
+
+    def save_mention_comments(self, shortcode, kept_by_bank):
+        """Save the comments kept on a post by others: {bank_id: [comments with kept_because]}.
+        One row per comment and bank; known ones get their likes/replies refreshed. Returns how many are new."""
+
+        now = utcnow()
+
+        new = 0
+
+        with self.transaction():
+
+            for bank_id, comments in kept_by_bank.items():
+
+                for c in comments:
+
+                    new += 0 if self.db.execute("SELECT 1 FROM mention_comments WHERE comment_id = ? AND bank_id = ?",
+                                                (c["comment_id"], bank_id)).fetchone() else 1
+
+                    self.db.execute(
+                        """INSERT INTO mention_comments (comment_id, shortcode, bank_id, parent_id, username, text,
+                               created_at_utc, likes, replies, is_bank, kept_because, collected_at_utc)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           ON CONFLICT (comment_id, bank_id) DO UPDATE SET
+                               likes = excluded.likes, replies = excluded.replies,
+                               collected_at_utc = excluded.collected_at_utc""",
+                        (c["comment_id"], shortcode, bank_id, c.get("parent_id"), c.get("username"), c.get("text"),
+                         c.get("created_at_utc"), c.get("likes"), c.get("replies"), int(bool(c.get("is_bank"))),
+                         c["kept_because"], now),
+                    )
+
+            self.db.execute("UPDATE mentions SET comments_checked_at_utc = ?, comments_attempts = 0 WHERE shortcode = ?",
+                            (now, shortcode))
+
+        return new
 
     def _existing(self, table, column, values):
         """Which of these key values are already stored (to count what's new)."""
@@ -533,7 +628,10 @@ class Store:
                 own_post = self.db.execute("SELECT 1 FROM posts WHERE shortcode = ? AND bank_id = ?",
                                            (m["shortcode"], m["bank_id"])).fetchone()
 
-                if own_post:
+                not_about = self.db.execute("SELECT 1 FROM mentions_not_about WHERE shortcode = ? AND bank_id = ?",
+                                            (m["shortcode"], m["bank_id"])).fetchone()
+
+                if own_post or not_about:
                     continue
 
                 known = self.db.execute("SELECT 1 FROM mentions WHERE shortcode = ? AND bank_id = ?",
@@ -543,62 +641,107 @@ class Store:
 
                 self.db.execute(
                     """INSERT INTO mentions (shortcode, bank_id, author, found_via, kind, posted_at_utc,
-                           caption, likes, comments, first_seen_utc, last_seen_utc)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           caption, likes, comments, first_seen_utc, last_seen_utc, matched_on)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT (shortcode, bank_id) DO UPDATE SET
                            likes = COALESCE(excluded.likes, likes),
                            comments = COALESCE(excluded.comments, comments),
                            posted_at_utc = COALESCE(posted_at_utc, excluded.posted_at_utc),
-                           last_seen_utc = excluded.last_seen_utc""",
+                           last_seen_utc = excluded.last_seen_utc,
+                           matched_on = COALESCE(excluded.matched_on, matched_on)""",
                     (m["shortcode"], m["bank_id"], m["author"], m["found_via"], m["kind"],
-                     m["posted_at_utc"], m["caption"], m["likes"], m["comments"], now, now),
+                     m["posted_at_utc"], m["caption"], m["likes"], m["comments"], now, now, m.get("matched_on")),
                 )
 
         return new
 
+    def mentions_to_check(self):
+        """Posts by others that Haiku hasn't checked yet."""
+
+        return [dict(r) for r in self.db.execute("SELECT * FROM mentions WHERE relevance_checked_at_utc IS NULL")]
+
+    def save_relevance(self, mention, about, why):
+        """Haiku's answer: confirmed; or moved out of mentions, with the reason."""
+
+        key = (mention["shortcode"], mention["bank_id"])
+
+        if about:
+            self.db.execute("UPDATE mentions SET relevance_checked_at_utc = ? WHERE shortcode = ? AND bank_id = ?",
+                            (utcnow(), *key))
+            return
+
+        self.db.execute(
+            """INSERT OR REPLACE INTO mentions_not_about (shortcode, bank_id, author, caption, why, checked_at_utc)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (*key, mention["author"], mention["caption"], why, utcnow()))
+
+        for table in ("mentions", "mention_comments", "mention_insights"):
+            self.db.execute(f"DELETE FROM {table} WHERE shortcode = ? AND bank_id = ?", key)
+
     def posts_needing_comments(self, bank_ids):
         """
-        Posts whose comment text should be collected now:
-        - has comments, and is between COMMENTS_FIRST_AFTER_DAYS and ENGAGEMENT_TRACK_DAYS old
-        - never checked, or checked once early and now old enough for the final check
-        Newest first.
+        Bank posts whose comment text should be collected now (each marked "backlog" or not):
+        - has comments, and never checked, or checked early and now old enough for the final check
+        - up to ENGAGEMENT_TRACK_DAYS old first, newest first
+        - backlog: older posts never checked (a failed visit, a gap in runs), busiest first
+        A post whose comments couldn't be read after COMMENT_VISIT_ATTEMPTS visits is given up on.
         """
 
         now = datetime.now(timezone.utc)
 
-        first_after = (now - timedelta(days=config.COMMENTS_FIRST_AFTER_DAYS)).isoformat()
-
-        final_after = timedelta(days=config.COMMENTS_FINAL_AFTER_DAYS)
-
         oldest = (now - timedelta(days=config.ENGAGEMENT_TRACK_DAYS)).isoformat()
 
-        rows = self.db.execute(
-            """SELECT shortcode, bank_id, posted_at_utc, comments_checked_at_utc FROM posts
-               WHERE kind != 'story' AND comments > 0
-                 AND posted_at_utc <= ? AND posted_at_utc >= ?
+        recent, backlog = [], []
+
+        for r in self.db.execute(
+            """SELECT shortcode, bank_id, posted_at_utc, comments, comments_checked_at_utc FROM posts
+               WHERE kind != 'story' AND comments > 0 AND posted_at_utc IS NOT NULL
+                 AND COALESCE(comments_attempts, 0) < ?
                ORDER BY posted_at_utc DESC""",
-            (first_after, oldest),
-        ).fetchall()
+            (config.COMMENT_VISIT_ATTEMPTS,),
+        ).fetchall():
 
-        due = []
+            if r["bank_id"] in bank_ids and comments_due(r, now):
+                (recent if r["posted_at_utc"] >= oldest else backlog).append(dict(r, backlog=r["posted_at_utc"] < oldest))
 
-        for r in rows:
+        return recent + sorted(backlog, key=lambda p: -p["comments"])
 
-            if r["bank_id"] not in bank_ids:
-                continue
+    def mentions_needing_comments(self, bank_ids):
+        """
+        Posts by others whose comments should be collected now, once per post with every bank it
+        is about. Posts that name the bank come before ones that only tag it; then the last 90
+        days, busiest first.
+        """
 
-            checked = r["comments_checked_at_utc"]
+        now = datetime.now(timezone.utc)
 
-            if checked is None:
-                due.append(dict(r))
-                continue
+        recent = (now - timedelta(days=90)).isoformat()
 
-            final_due_at = datetime.fromisoformat(r["posted_at_utc"]) + final_after
+        posts = {}
 
-            if datetime.fromisoformat(checked) < final_due_at <= now:
-                due.append(dict(r))
+        for r in self.db.execute(
+            """SELECT shortcode, bank_id, posted_at_utc, comments, matched_on, comments_checked_at_utc FROM mentions
+               WHERE comments > 0 AND COALESCE(comments_attempts, 0) < ?""",
+            (config.COMMENT_VISIT_ATTEMPTS,),
+        ).fetchall():
 
-        return due
+            if r["posted_at_utc"] and r["bank_id"] in bank_ids and comments_due(r, now):
+                posts.setdefault(r["shortcode"], dict(r, bank_ids=[]))["bank_ids"].append(r["bank_id"])
+
+        return sorted(posts.values(), key=lambda p: (p["matched_on"] == "tag", p["posted_at_utc"] < recent, -p["comments"]))
+
+    def comment_visit_started(self, table, shortcode):
+        """Count a visit, so a post that can't be read isn't visited for ever (table: posts / mentions)."""
+
+        self.db.execute(f"UPDATE {table} SET comments_attempts = COALESCE(comments_attempts, 0) + 1 WHERE shortcode = ?",
+                        (shortcode,))
+
+        self.db.commit()
+
+    def banks_of_mention(self, shortcode):
+        """Every bank a post by others is about, including ones whose comments aren't due."""
+
+        return [r[0] for r in self.db.execute("SELECT bank_id FROM mentions WHERE shortcode = ?", (shortcode,))]
 
     def _upsert_media(self, shortcode, position, item, source):
 

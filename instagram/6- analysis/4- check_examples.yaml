@@ -195,7 +195,9 @@ mentions:
   - {bank: adib, about_bank: true, caption: "ADIB takes over Corniche Street with a strong multi-screen presence across Abu Dhabi."}   # + UAE word
   - {bank: adib, about_bank: true, caption: "𝐀𝐃𝐈𝐁 home finance — up to 75% off-plan financing"}   # fancy Unicode letters
   - {bank: adib, about_bank: true, caption: "هذا البنك المفضل لي @adib_bank My favorite bank"}   # @mention
-  - {bank: adcb, about_bank: true, tagged_accounts: [adcb], caption: "Great evening with the team"}   # photo tag
+  - {bank: adcb, about_bank: true, tagged_accounts: [adcb], caption: "My new card arrived today"}   # photo tag + banking word
+  - {bank: adcb, about_bank: false, tagged_accounts: [adcb], caption: "Great evening with the team"}   # photo tag alone
+  - {bank: adib, about_bank: true, tagged_accounts: [adib_bank], caption: "Hospitality for ADIB's event"}   # common name + photo tag
   - {bank: adcb, about_bank: false, caption: "COMMENT IF YOU HAVE VISITED THIS METRO STATION #karama #adcb #metro"}   # hashtag only
   - {bank: adcb, about_bank: true, caption: "ADCB ZERO BALANCE BANK ACCOUNT #adcb #bank #uae"}   # hashtag + banking word
   - {bank: mashreq, about_bank: false, author: mashreqpakistan, caption: "Introducing Mashreq NEO BIZ, Pakistan's first digital Shariah-compliant business banking"}   # bank's own country account
@@ -204,6 +206,18 @@ mentions:
   - {bank: fab, about_bank: true, caption: "Thank you FAB for the FABULOUS memories..(First Abudhabi Bank) UAE to India"}   # spelling variant
   - {bank: fab, about_bank: false, caption: "Abu Dhabi Commercial Bank (ADCB) reported a net profit after tax of Dh10.296 billion"}   # found via FAB search…
   - {bank: adcb, about_bank: true, caption: "Abu Dhabi Commercial Bank (ADCB) reported a net profit after tax of Dh10.296 billion"}   # …credited to ADCB
+
+  - {bank: adib, about_bank: true, caption: "Today marks my final day at ADIB after 14 incredible years."}   # common name + work word
+  - {bank: fab, about_bank: true, caption: "Hana Al Rostamani CEO of FAB graduate from GWU"}   # capitals + banking word
+  - {bank: fab, about_bank: false, caption: "Looking fab in Dubai, new bank holiday outfit"}   # lower-case is the everyday word
+  - {bank: adcb, about_bank: false, caption: "Bedspace available for gents near ADCB metro station"}   # a place
+  - {bank: adcb, about_bank: false, caption: "ADCB CFDs has been making moves, have you been trading it?"}   # trading advert
+  - {bank: adcb, about_bank: false, caption: "ADCB is hiring: comment ADCB below for the link"}   # job advert
+  - {bank: mashreq, about_bank: false, caption: "Al-Mashreq University, the fourth batch of medical physics"}   # another meaning
+  - {bank: mashreq, about_bank: false, caption: "Mashreq Pakistan launches NEO BIZ for SMEs"}   # another country
+  - {bank: adib, about_bank: false, caption: "مصرف أبوظبي الإسلامي - مصر يكشف عن نتائج أعماله"}   # another country; its own name isn't a UAE word
+  - {bank: mashreq, about_bank: true, caption: "عايش في الإمارات؟ افتح حسابك في بنك المشرق مصر من تطبيق الإمارات"}   # another country + a UAE word
+  - {bank: emirates_nbd, about_bank: true, caption: "بنك الإمارات دبي الوطني يطلق خدمة جديدة"}   # مصر must not match inside مصرف
 
 comments:
   - text: "في عطل فالبنك ولا شسالفة؟ سرت أعبي بترول وما طاع يسحب"

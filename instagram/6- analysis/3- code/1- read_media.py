@@ -528,7 +528,7 @@ class MediaReader:
         if rows:
             log.info("Picture fingerprints added to %d media item(s).", len(rows))
 
-    def run(self, days=None, limit=None):
+    def run(self, days=None, limit=None, max_hours=None):
 
         self.fill_picture_hashes()
 
@@ -544,6 +544,11 @@ class MediaReader:
         started = time.monotonic()
 
         for n, item in enumerate(items, start=1):
+
+            if max_hours and time.monotonic() - started > max_hours * 3600:
+                log.info("   %d-hour limit reached — the other %d item(s) carry over to the next run.",
+                         max_hours, len(items) - n + 1)
+                break
 
             attempts = item["attempts"] or 0
 
@@ -592,7 +597,8 @@ def main():
 
     parser = argparse.ArgumentParser(description="Read text in images, break videos into scenes, transcribe speech")
 
-    parser.add_argument("--all", action="store_true", help="every unread item, not just the last 14 days")
+    parser.add_argument("--all", action="store_true",
+                        help=f"everything left, even past the {config.ANALYSIS_MAX_HOURS}-hour limit per run")
 
     parser.add_argument("--limit", type=int, help="read at most this many media items")
 
@@ -602,7 +608,7 @@ def main():
 
     store = Store()
 
-    code = MediaReader(store).run(days=None if args.all else config.ANALYSIS_DAYS, limit=args.limit)
+    code = MediaReader(store).run(limit=args.limit, max_hours=None if args.all else config.ANALYSIS_MAX_HOURS)
 
     store.close()
 

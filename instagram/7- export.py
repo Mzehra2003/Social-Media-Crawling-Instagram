@@ -8,6 +8,7 @@
 #                        products, offer, CTA, segment, end date) and comment insights (analysis)
 #   Stories            — one row per story, with the text read inside it
 #   Comments           — every collected comment (username, text, likes, reply, bank's own)
+#   Comments on others' posts — comments that pass the noise rules, with why each was kept
 #   Engagement history — every reading of each post's numbers (how they grew over time)
 #   Posts by others    — posts by other users about a bank (noise filtered out when collected)
 #   Text (English) /   — every piece of text from the latest run (captions, text in images,
@@ -36,6 +37,7 @@ from openpyxl.utils import get_column_letter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config  # noqa: E402
+from pipeline.mention_filter import banks_named  # noqa: E402
 from pipeline.privacy import masked  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
@@ -73,8 +75,15 @@ def media_folder_link(bank_id, shortcode):
     return os.path.relpath(folder, config.DATA_DIR) if os.path.isdir(folder) else None
 
 
+def other_banks_named(comment, names):
+    """The other banks a comment tags or names."""
+
+    return ", ".join(names.get(b, b) for b in banks_named(comment["text"]) if b != comment["bank_id"])
+
+
 PIECES = {"caption": "Caption", "image_text": "Text in image", "video_scene": "Video scene",
-          "video_speech": "Video speech", "comment": "Comment", "mention_caption": "Post by others"}
+          "video_speech": "Video speech", "comment": "Comment", "mention_caption": "Post by others",
+          "mention_comment": "Comment on a post by others"}
 
 LANGUAGES = {"en": "English", "ar": "Arabic", "mixed": "both", "none": "—"}
 
@@ -355,14 +364,51 @@ def export(days=None):
             (c["likes"], None),
             ("reply" if c["parent_id"] else "comment", None),
             ("BANK" if c["is_bank"] else "", None),
+            (other_banks_named(c, names), None),
         ])
 
     write_sheet(
         ws,
-        ["Bank", "Post", "Commented (UAE)", "Username", "Comment", "Likes", "Comment / reply", "Bank's own"],
+        ["Bank", "Post", "Commented (UAE)", "Username", "Comment", "Likes", "Comment / reply", "Bank's own", "Also names"],
         rows,
-        widths=[26, 42, 17, 22, 80, 7, 15, 10],
+        widths=[26, 42, 17, 22, 80, 7, 15, 10, 26],
         wrap_columns={5},
+    )
+
+    # -----------------------------------------------------
+    # COMMENTS ON POSTS BY OTHERS (only those that pass the noise rules)
+    # -----------------------------------------------------
+    ws = wb.create_sheet("Comments on others' posts")
+
+    rows = []
+
+    for c in db.execute(
+        """SELECT c.*, m.author FROM mention_comments c
+           JOIN mentions m ON m.shortcode = c.shortcode AND m.bank_id = c.bank_id
+           WHERE c.created_at_utc >= ? ORDER BY c.created_at_utc DESC""",
+        (since,),
+    ):
+        url = config.POST_URL.format(c["shortcode"])
+        rows.append([
+            (names.get(c["bank_id"], c["bank_id"]), None),
+            ("@" + (c["author"] or ""), None),
+            (url, url),
+            (uae_time(c["created_at_utc"]), None),
+            (c["username"], None),
+            (masked(c["text"]), None),
+            (c["likes"], None),
+            ("reply" if c["parent_id"] else "comment", None),
+            (c["kept_because"], None),
+            (other_banks_named(c, names), None),
+        ])
+
+    write_sheet(
+        ws,
+        ["Bank", "Post by", "Post", "Commented (UAE)", "Username", "Comment", "Likes", "Comment / reply",
+         "Kept because", "Also names"],
+        rows,
+        widths=[26, 24, 42, 17, 22, 80, 7, 15, 24, 26],
+        wrap_columns={6},
     )
 
     # -----------------------------------------------------
@@ -407,7 +453,7 @@ def export(days=None):
     rows = []
 
     for m in db.execute(
-        """SELECT m.*, mi.products, mi.offers, mi.segments
+        """SELECT m.*, mi.products, mi.offers, mi.segments, mi.post_type
            FROM mentions m JOIN mention_insights mi ON mi.shortcode = m.shortcode AND mi.bank_id = m.bank_id
            WHERE m.posted_at_utc >= ? OR m.posted_at_utc IS NULL
            ORDER BY m.posted_at_utc DESC""",
@@ -418,6 +464,7 @@ def export(days=None):
             (names.get(m["bank_id"], m["bank_id"]), None),
             ("@" + (m["author"] or ""), None),
             (uae_time(m["posted_at_utc"]), None),
+            (m["post_type"], None),
             (masked(m["caption"]), None),
             (", ".join(json.loads(m["products"])), None),
             (masked("\n".join(json.loads(m["offers"]))), None),
@@ -430,11 +477,11 @@ def export(days=None):
 
     write_sheet(
         ws,
-        ["Bank", "Posted by", "Posted (UAE)", "What they post", "Products", "Offer",
+        ["Bank", "Posted by", "Posted (UAE)", "Type of post", "What they post", "Products", "Offer",
          "Customer segment", "Likes", "Comments", "Found via", "Instagram link"],
         rows,
-        widths=[26, 24, 17, 90, 24, 50, 24, 8, 10, 14, 42],
-        wrap_columns={4, 6},
+        widths=[26, 24, 17, 16, 90, 24, 50, 24, 8, 10, 14, 42],
+        wrap_columns={5, 7},
     )
 
     # -----------------------------------------------------

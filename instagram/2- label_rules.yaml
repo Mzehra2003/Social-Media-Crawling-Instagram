@@ -137,6 +137,17 @@ not_offer_words: [profit, profits, net profit, revenue, earnings, results, IPO, 
 validity_words: [valid until, valid till, valid through, until, till, ends, ending, expires, offer ends, "حتى", "ساري حتى", "صالح حتى", "ينتهي"]
 
 # ---------------------------------------------------------
+# POSTS BY OTHERS — what kind of post it is. The first type with a match wins, so
+# the order matters. Anything else is "other".
+# ---------------------------------------------------------
+mention_types:
+  employee: [my final day, my journey, joined, new journey, new beginnings, top performer, proud to work, my team, "promotion at", "انضممت"]
+  customer: [my account, my card, my bank, my credit card, my salary, my loan, i got my, i opened, i applied, customer service, "customers", account holder, cardholder, frozen, scam, complaint, zero balance, "حسابي", "بطاقتي", "خدمة العملاء", "شكوى"]
+  offer: [cashback, discount, "aed 1", offer, deal, apply now, sign up, "عرض", "خصم"]
+  news: [reported, reports, profit, net profit, results, billion, announced, announces, launches, launched, partnership, acquire, acquisition, issuance, ranked, award, "أعلن", "أرباح", "شراكة", "إطلاق"]
+  partner or event: [sponsor, event, partner, run, summit, conference, tournament, cup, "فعالية", "رعاية", "مؤتمر"]
+
+# ---------------------------------------------------------
 # CUSTOMER QUESTIONS (in comments)
 # ---------------------------------------------------------
 question: [how, what, when, where, which, can i, can you, is it, is there, does, do you, eligible, "?", "هل", "كيف", "متى", "وين", "أين", "ليش", "لماذا", "شو", "كم", "؟"]

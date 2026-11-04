@@ -101,7 +101,7 @@ def check_keywords(raw):
     warnings = []
 
     required = ("products", "segments", "campaign_types", "cta", "offer_words",
-                "not_offer_words", "validity_words", "question")
+                "not_offer_words", "validity_words", "question", "mention_types")
 
     for key in required:
         if not raw.get(key):
@@ -166,7 +166,20 @@ def load_keywords(path=KEYWORDS_FILE):
         "not_offer_words": KeywordMatcher(raw["not_offer_words"]),
         "validity_words": KeywordMatcher(raw["validity_words"]),
         "question": KeywordMatcher(raw["question"]),
+        "mention_types": {name: KeywordMatcher(kws) for name, kws in raw["mention_types"].items()},
     }
+
+
+def mention_type(mention, keywords):
+    """What kind of post by others this is: the first type with a match (2- label_rules.yaml)."""
+
+    text = normalise(mention.get("caption"))
+
+    for name, matcher in keywords["mention_types"].items():
+        if matcher.find(text):
+            return name
+
+    return "other"
 
 
 # =========================================================
@@ -595,11 +608,11 @@ def run(store, keywords=None):
 
         store.db.execute(
             """INSERT INTO mention_insights (shortcode, bank_id, products, offers, segments, key_message,
-                   method, processed_at_utc)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                   post_type, method, processed_at_utc)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (m["shortcode"], m["bank_id"],
              *(json.dumps(i[k], ensure_ascii=False) for k in ("products", "offers", "segments")),
-             i["key_message"], METHOD, now),
+             i["key_message"], mention_type(m, keywords), METHOD, now),
         )
 
     store.db.commit()

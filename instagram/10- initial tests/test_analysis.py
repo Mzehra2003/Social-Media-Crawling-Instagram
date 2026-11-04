@@ -257,6 +257,10 @@ check("translation follows the banking glossary in 2- label_rules.yaml",
 
 
 class FakeHaiku:
+
+    def is_about(self, bank, caption):
+        return True, "About the bank."
+
     translations = descriptions = 0
     calls = []
 
@@ -442,6 +446,13 @@ check("LLM log: a failed call is logged too", haiku.translate("Apply today") is 
       and haiku.calls[0]["status"].startswith("failed") and haiku.calls[0]["cost_usd"] is None)
 
 cv2.imwrite(os.path.join(TMP, "shot.jpg"), np.zeros((20, 20, 3), np.uint8))
+haiku = real_haiku([FakeReply(json.dumps({"about_the_bank": False, "why": "Only an address."}))])
+check("relevance: Haiku's answer read, personal numbers masked before sending and in the log",
+      haiku.is_about("ADCB", "Flat near ADCB, call 050 123 4567") == (False, "Only an address.")
+      and "050 123 4567" not in str(haiku.client.requests[0]) and haiku.calls[0]["purpose"] == "relevance"
+      and "050 123 4567" not in haiku.calls[0]["input"])
+haiku = real_haiku([FakeReply("not json")])
+check("relevance: an unusable answer leaves the post to be checked next run", haiku.is_about("ADCB", "ADCB card") is None)
 haiku = real_haiku([FakeReply("A card ad. Text on screen: 050 123 4567")])
 check("LLM log: a scene description is masked, and logged by its image file",
       haiku.describe("shot.jpg", "ADCB") == "A card ad. Text on screen: [masked phone]"

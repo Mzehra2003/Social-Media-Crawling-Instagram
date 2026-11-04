@@ -31,8 +31,8 @@ Nothing to do: `python "instagram/3- main.py"` runs every step after collecting.
 
 To run steps on their own:
 ```
-python "instagram/6- analysis/3- code/1- read_media.py"            # posts from the last 14 days, not read yet
-python "instagram/6- analysis/3- code/1- read_media.py" --all      # everything not read yet (hours the first time)
+python "instagram/6- analysis/3- code/1- read_media.py"            # everything not read yet, newest first, up to 6 hours
+python "instagram/6- analysis/3- code/1- read_media.py" --all      # everything not read yet, however long it takes
 python "instagram/6- analysis/3- code/1- read_media.py" --limit 20 # at most 20 items
 python "instagram/6- analysis/3- code/2- text_tables.py"           # text tables for the latest collection run
 ```
