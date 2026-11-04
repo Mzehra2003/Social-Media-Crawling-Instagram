@@ -99,6 +99,7 @@ An audit of the database showed that most tables were already protected by uniqu
 - **Daily time on a laptop:** speech is no longer read on stories, and media reading stops after 2 hours per run; the rest carries over.
 - **Instagram's comment format** changed on 2026-11-04; the collector reads the old and the new name.
 - **Daily run:** tried every hour until that day's run has finished; a run that dies releases its lock at once; the machine stays awake during a run; the team is told about a gap. Tested end to end with Windows Task Scheduler against a run in progress.
+- **Meta's confirmation request:** Meta asked the account holder to confirm their identity after detecting unusual activity. Once confirmed, the API responded normally again. Remaining catch-up visits moved to the daily runs, within the limit of 50 per run.
 - **Code and docs:** the Excel export split into one function per sheet (every cell compared before and after), and [7- FEATURES.md](7-%20FEATURES.md) added: what each feature does, why, its purpose and how it's proven.
 
 ---

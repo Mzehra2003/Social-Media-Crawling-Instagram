@@ -47,7 +47,7 @@ Almost everything runs **locally, on this computer**. The one exception is **Cla
 | LLM tracking | ✅ Every call logged with a unique ID, input, output, model and cost |
 | Noise control | ✅ Fixed rules while collecting, then a relevance check by Haiku on posts and comments by others; hand-checked samples recorded in [Features](instagram/9-%20docs/7-%20FEATURES.md) |
 | Quality | ✅ Checked on every run against hand-checked examples; every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
-| Data | 465 posts, 72 stories, 852 media files, 637 comments, 562 posts by others, and 2,228 pieces of text in each of the English and Arabic tables for the latest run. Kept locally, never in the repo. |
+| Data | 491 posts, 115 stories, 936 media files, 1,217 comments on the banks' posts, 435 confirmed posts by others and the comments on them, and every piece of text in the English and Arabic tables. Kept locally, never in the repo. |
 | Running | One command, `python "instagram/3- main.py"`; `--schedule` makes it run by itself every day on any machine, trying every hour until that day's run has finished (one run at a time, a backup after each run, alerts to the team); `--status` shows how it stands |
 
 ## Getting started

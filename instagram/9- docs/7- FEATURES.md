@@ -14,7 +14,7 @@ Usable data on what five UAE banks publish on Instagram and what customers say a
 - **What:** Meta's official API (`4- module 1`) and a logged-in browser (`5- module 2`) run together and write to one database.
 - **Why:** the API is the most reliable source but leaves out stories, comment text, reposts and many video files. The browser provides those, and takes over a bank the API fails on.
 - **Purpose:** complete data from the most reliable source available for each field.
-- **Proven by:** `test_graph_api.py`, including a simulated API failure (`--simulate-api-failure`). The API is currently refused by Meta for this app, so the browser collects everything until access is restored ([Runbook](1-%20RUNBOOK.md)).
+- **Proven by:** `test_graph_api.py`, including a simulated API failure (`--simulate-api-failure`). Meta refused API access between 2026-11-03 and 2026-11-04, and the browser collected everything meanwhile, which showed this fallback working on live data ([Runbook](1-%20RUNBOOK.md)).
 
 ### Stories
 - **What:** each bank's active stories, their files, links, mentions and hashtags, collected first in every browser run.

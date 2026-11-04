@@ -48,6 +48,7 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 
 - Automated browsing is **against Instagram's terms**, so the account can be challenged or restricted. The browser is kept to the minimum: a visit cap per run, random pauses, and it stops at any login check rather than trying to get past it.
 - If Instagram changes its internal data format, the browser finds `0 items`, saves a screenshot and the raw data, and retries next run.
+- **Confirmation requests:** on 2026-11-04 Meta asked the account holder to confirm their identity because it had detected unusual activity. After confirming, API access returned. The cause wasn't stated; that day also had more browser visits than usual, while filling gaps. Catch-up work therefore stays within the normal limit of 50 visits per run.
 - By default it needs a visible browser window. Servers without a screen need `HEADLESS = True`, which Instagram treats with more suspicion.
 
 ## 4. Comments
