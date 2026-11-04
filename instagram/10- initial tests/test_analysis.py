@@ -40,7 +40,7 @@ config.DATA_DIR = TMP
 
 
 # ---------------------------------------------------------
-# cleaning OCR lines
+# OCR lines
 # ---------------------------------------------------------
 lines = [
     {"text": "15% off on total bill", "confidence": 0.95},
@@ -294,6 +294,7 @@ def collect(likes):
     store.save_mentions([{"shortcode": "M1", "bank_id": "adcb", "author": "ali", "found_via": "search",
                           "kind": "image", "posted_at_utc": now, "caption": "My new ADCB card 🔥",
                           "likes": 5, "comments": 0}])
+    store.db.execute("UPDATE mentions SET relevance_checked_at_utc = ?", (now,))   # confirmed by Haiku
 
 
 def rows_of(table, run):

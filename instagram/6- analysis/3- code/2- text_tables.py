@@ -249,7 +249,7 @@ def pieces(db, since):
                             "kept_because": c["kept_because"]}}
 
     # ---- posts by other users about a bank ----
-    for m in db.execute("SELECT * FROM mentions WHERE last_seen_utc >= ?", (since,)):
+    for m in db.execute("SELECT * FROM mentions WHERE last_seen_utc >= ? AND relevance_checked_at_utc IS NOT NULL", (since,)):
 
         if not (m["caption"] or "").strip():
             continue
@@ -258,7 +258,8 @@ def pieces(db, since):
                "item_ref": "", "author": m["author"], "is_bank": 0, "text": m["caption"],
                "posted_at_utc": m["posted_at_utc"], "collected_at_utc": m["last_seen_utc"],
                "metadata": {"link": config.POST_URL.format(m["shortcode"]), "kind": m["kind"],
-                            "likes": m["likes"], "comments": m["comments"], "found_via": m["found_via"]}}
+                            "likes": m["likes"], "comments": m["comments"], "found_via": m["found_via"],
+                            "matched_on": m["matched_on"]}}
 
 
 # =========================================================
@@ -556,8 +557,6 @@ class TextTables:
     # posts by others: is each one really about the bank? (Haiku)
     # -----------------------------------------------------
     def check_relevance(self):
-        """A post with no caption has nothing to judge, and stays until Haiku can read one."""
-
         names = {b["id"]: b["name"] for b in config.BANKS}
 
         todo = [m for m in self.store.mentions_to_check() if (m["caption"] or "").strip()]

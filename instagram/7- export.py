@@ -1,7 +1,7 @@
 # =========================================================
 # EXPORT — collected Instagram data to Excel
 # =========================================================
-# One workbook with nine sheets:
+# One workbook with ten sheets:
 #   Summary            — per bank: posts by type, stories, comments, bank replies, last run
 #   Posts              — one row per post / reel / carousel, with likes, comments, views, reposts,
 #                        the text read inside its images / video, its intel (campaign type,
@@ -29,6 +29,7 @@ import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -178,75 +179,30 @@ def write_sheet(ws, headers, rows, widths, link_columns=(), wrap_columns=()):
 
 
 # =========================================================
-# EXPORT
+# SHEETS — one function each; d holds what several sheets share (see read_data)
 # =========================================================
-def export(days=None):
+def intel_list(row, key, sep=", "):
+    """A list field of an intel row, as text."""
 
-    if not os.path.exists(config.DB_PATH):
-        print("❌ No database yet — run the crawler first.")
-        return None
+    return masked(sep.join(json.loads(row[key]))) if row and row[key] else ""
 
-    store = Store()   # same schema and upgrades as the collectors
 
-    db = store.db
+def topics(row):
+    """Products customers bring up in a post's comments, e.g. "card (3), app (1)"."""
 
-    names = {b["id"]: b["name"] for b in config.BANKS}
+    counts = json.loads(row["topics"]) if row and row["topics"] else {}
 
-    since = (
-        (datetime.now(timezone.utc) - timedelta(days=days)).isoformat() if days else ""
-    )
+    return ", ".join(f"{k} ({v})" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))
 
-    posts = db.execute(
-        """SELECT p.*, COUNT(m.position) AS media_count
-           FROM posts p LEFT JOIN media m ON m.shortcode = p.shortcode
-           WHERE p.kind != 'story' AND p.posted_at_utc >= ?
-           GROUP BY p.shortcode ORDER BY p.posted_at_utc DESC""",
-        (since,),
-    ).fetchall()
 
-    stories = db.execute(
-        """SELECT p.*, GROUP_CONCAT(m.type) AS media_types
-           FROM posts p LEFT JOIN media m ON m.shortcode = p.shortcode
-           WHERE p.kind = 'story' AND p.posted_at_utc >= ?
-           GROUP BY p.shortcode ORDER BY p.posted_at_utc DESC""",
-        (since,),
-    ).fetchall()
+def posts_sheet(ws, d):
+    """One row per post, reel or carousel, with its numbers, text, intel and comment insights."""
 
-    media_text = store.words_in_media()   # text inside images/videos + what is said in videos
-
-    def table(sql):
-        """Rows of an analysis table by shortcode (empty if the analysis hasn't run yet)."""
-        return {r["shortcode"]: r for r in db.execute(sql)}
-
-    intel = table("SELECT * FROM intel")
-
-    insights = table("SELECT * FROM comment_insights")
-
-    def il(row, key, sep=", "):
-        """A list field of the intel row, as text."""
-        return masked(sep.join(json.loads(row[key]))) if row and row[key] else ""
-
-    def topics(row):
-        """Products customers bring up in a post's comments, e.g. "card (3), app (1)"."""
-        counts = json.loads(row["topics"]) if row and row["topics"] else {}
-        return ", ".join(f"{k} ({v})" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))
-
-    comment_stats = {
-        r["shortcode"]: (r["n"], r["bank"])
-        for r in db.execute("SELECT shortcode, COUNT(*) AS n, SUM(is_bank) AS bank FROM comments GROUP BY shortcode")
-    }
-
-    wb = Workbook()
-
-    # -----------------------------------------------------
-    # POSTS
-    # -----------------------------------------------------
-    ws = wb.active
-    ws.title = "Posts"
+    names, media_text, intel, insights, comment_stats = d.names, d.media_text, d.intel, d.insights, d.comment_stats
 
     rows = []
 
-    for p in posts:
+    for p in d.posts:
 
         extras = json.loads(p["extras"]) if p["extras"] else {}
 
@@ -260,12 +216,12 @@ def export(days=None):
             (p["kind"], None),
             (masked(p["caption"]), None),
             (masked(media_text.get(p["shortcode"], "")), None),
-            ((intel.get(p["shortcode"]) or {}) and intel[p["shortcode"]]["campaign_type"], None),
-            (il(intel.get(p["shortcode"]), "products"), None),
-            (il(intel.get(p["shortcode"]), "offers", "\n"), None),
-            (il(intel.get(p["shortcode"]), "cta", "\n"), None),
-            (il(intel.get(p["shortcode"]), "segments"), None),
-            (il(intel.get(p["shortcode"]), "valid_until"), None),
+            (intel[p["shortcode"]]["campaign_type"] if p["shortcode"] in intel else None, None),
+            (intel_list(intel.get(p["shortcode"]), "products"), None),
+            (intel_list(intel.get(p["shortcode"]), "offers", "\n"), None),
+            (intel_list(intel.get(p["shortcode"]), "cta", "\n"), None),
+            (intel_list(intel.get(p["shortcode"]), "segments"), None),
+            (intel_list(intel.get(p["shortcode"]), "valid_until"), None),
             (p["likes"], None),
             (p["comments"], None),
             (p["views"], None),
@@ -296,14 +252,15 @@ def export(days=None):
         wrap_columns={4, 5, 8, 9},
     )
 
-    # -----------------------------------------------------
-    # STORIES
-    # -----------------------------------------------------
-    ws = wb.create_sheet("Stories")
+
+def stories_sheet(ws, d):
+    """One row per story, with the text read inside it, its links and intel."""
+
+    names, media_text, intel = d.names, d.media_text, d.intel
 
     rows = []
 
-    for s in stories:
+    for s in d.stories:
 
         extras = json.loads(s["extras"]) if s["extras"] else {}
 
@@ -321,9 +278,9 @@ def export(days=None):
             (uae_time(s["expires_at_utc"]), None),
             (s["media_types"] or "", None),
             (masked(media_text.get(s["shortcode"], "")), None),
-            ((intel.get(s["shortcode"]) or {}) and intel[s["shortcode"]]["campaign_type"], None),
-            (il(intel.get(s["shortcode"]), "offers", "\n"), None),
-            (il(intel.get(s["shortcode"]), "valid_until"), None),
+            (intel[s["shortcode"]]["campaign_type"] if s["shortcode"] in intel else None, None),
+            (intel_list(intel.get(s["shortcode"]), "offers", "\n"), None),
+            (intel_list(intel.get(s["shortcode"]), "valid_until"), None),
             ("\n".join(links), links[0] if links else None),
             (joined(extras.get("mentions")), None),
             (joined(extras.get("hashtags")), None),
@@ -342,10 +299,11 @@ def export(days=None):
         wrap_columns={5, 7, 9},
     )
 
-    # -----------------------------------------------------
-    # COMMENTS (customer responses + the bank's replies)
-    # -----------------------------------------------------
-    ws = wb.create_sheet("Comments")
+
+def comments_sheet(ws, d):
+    """Comments on the banks' own posts: customers' and the bank's replies."""
+
+    db, names, since = d.db, d.names, d.since
 
     rows = []
 
@@ -375,10 +333,11 @@ def export(days=None):
         wrap_columns={5},
     )
 
-    # -----------------------------------------------------
-    # COMMENTS ON POSTS BY OTHERS (only those that pass the noise rules)
-    # -----------------------------------------------------
-    ws = wb.create_sheet("Comments on others' posts")
+
+def others_comments_sheet(ws, d):
+    """Comments on posts by others that pass the noise rules, with why each was kept."""
+
+    db, names, since = d.db, d.names, d.since
 
     rows = []
 
@@ -411,10 +370,11 @@ def export(days=None):
         wrap_columns={6},
     )
 
-    # -----------------------------------------------------
-    # ENGAGEMENT HISTORY (one row per reading)
-    # -----------------------------------------------------
-    ws = wb.create_sheet("Engagement history")
+
+def engagement_sheet(ws, d):
+    """Every reading of each post's numbers: how they grew over time."""
+
+    db, names, since = d.db, d.names, d.since
 
     rows = []
 
@@ -445,10 +405,11 @@ def export(days=None):
         widths=[26, 42, 10, 17, 17, 9, 8, 10, 9, 9],
     )
 
-    # -----------------------------------------------------
-    # POSTS BY OTHERS (about a bank — noise is filtered out when collecting)
-    # -----------------------------------------------------
-    ws = wb.create_sheet("Posts by others")
+
+def mentions_sheet(ws, d):
+    """Posts by other users about a bank."""
+
+    db, names, since = d.db, d.names, d.since
 
     rows = []
 
@@ -484,18 +445,11 @@ def export(days=None):
         wrap_columns={5, 7},
     )
 
-    # -----------------------------------------------------
-    # TEXT IN ENGLISH / IN ARABIC (the latest run's snapshot of text_en / text_ar)
-    # -----------------------------------------------------
-    # placed first, right after the Summary
-    text_sheet(wb.create_sheet("Text (English)", 0), db, "text_en", "text_eng", names, since)
 
-    text_sheet(wb.create_sheet("Text (Arabic)", 1), db, "text_ar", "text_ar", names, since)
+def llm_sheet(ws, d):
+    """Every call to the LLM: unique ID, input, output, model, tokens, cost."""
 
-    # -----------------------------------------------------
-    # LLM CALLS (every call: unique ID, input, output, model, cost)
-    # -----------------------------------------------------
-    ws = wb.create_sheet("LLM calls")
+    db = d.db
 
     rows = []
 
@@ -519,16 +473,17 @@ def export(days=None):
 
     ws.append([f"{total[0]} calls, ${total[1]:.4f} in total"])
 
-    # -----------------------------------------------------
-    # SUMMARY (first sheet)
-    # -----------------------------------------------------
-    ws = wb.create_sheet("Summary", 0)
+
+def summary_sheet(ws, d, days):
+    """Per bank: posts by type, stories, comments, bank replies, last run; and where to find what."""
+
+    db, comment_stats = d.db, d.comment_stats
 
     rows = []
 
     for bank in config.BANKS:
 
-        bank_posts = [p for p in posts if p["bank_id"] == bank["id"]]
+        bank_posts = [p for p in d.posts if p["bank_id"] == bank["id"]]
 
         count = lambda kind: sum(1 for p in bank_posts if p["kind"] == kind)  # noqa: E731
 
@@ -548,7 +503,7 @@ def export(days=None):
             (count("reel"), None),
             (count("carousel"), None),
             (count("image") + count("video"), None),
-            (sum(1 for s in stories if s["bank_id"] == bank["id"]), None),
+            (sum(1 for s in d.stories if s["bank_id"] == bank["id"]), None),
             (sum(comment_stats.get(p["shortcode"], (0, 0))[0] for p in bank_posts), None),
             (sum(comment_stats.get(p["shortcode"], (0, 0))[1] or 0 for p in bank_posts), None),
             (uae_time(bank_posts[0]["posted_at_utc"]) if bank_posts else None, None),
@@ -573,16 +528,87 @@ def export(days=None):
                  "Text (English) / Text (Arabic): every caption, text in an image, video scene, speech, comment and post "
                  "by others — with its link, likes, comments, views, reposts and its image / video / screenshot (click to open)",
                  "Posts, Stories: one row per post or story, with its intel (campaign type, products, offers…)",
-                 "Comments, Engagement history, Posts by others: the details behind the numbers",
+                 "Comments, Comments on others' posts, Engagement history, Posts by others: the details behind the numbers",
                  "LLM calls: every call to the LLM, with its unique ID, input, output, model and cost",
                  "Personal numbers (IBANs, Emirates IDs, phone, card and account numbers) are masked throughout"):
         ws.append([line])
 
+
+# =========================================================
+# EXPORT
+# =========================================================
+def read_data(store, days):
+    """What several sheets share."""
+
+    db = store.db
+
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat() if days else ""
+
+    def posts_of(condition, extra_column):
+        return db.execute(
+            f"""SELECT p.*, {extra_column} FROM posts p LEFT JOIN media m ON m.shortcode = p.shortcode
+                WHERE {condition} AND p.posted_at_utc >= ?
+                GROUP BY p.shortcode ORDER BY p.posted_at_utc DESC""",
+            (since,),
+        ).fetchall()
+
+    def by_post(sql):
+        """Rows of an analysis table by shortcode (empty if the analysis hasn't run yet)."""
+        return {r["shortcode"]: r for r in db.execute(sql)}
+
+    return SimpleNamespace(
+        db=db,
+        since=since,
+        names={b["id"]: b["name"] for b in config.BANKS},
+        posts=posts_of("p.kind != 'story'", "COUNT(m.position) AS media_count"),
+        stories=posts_of("p.kind = 'story'", "GROUP_CONCAT(m.type) AS media_types"),
+        media_text=store.words_in_media(),   # text inside images/videos + what is said in videos
+        intel=by_post("SELECT * FROM intel"),
+        insights=by_post("SELECT * FROM comment_insights"),
+        comment_stats={
+            r["shortcode"]: (r["n"], r["bank"])
+            for r in db.execute("SELECT shortcode, COUNT(*) AS n, SUM(is_bank) AS bank FROM comments GROUP BY shortcode")
+        },
+    )
+
+
+def export(days=None):
+
+    if not os.path.exists(config.DB_PATH):
+        print("❌ No database yet — run the crawler first.")
+        return None
+
+    store = Store()   # same schema and upgrades as the collectors
+
+    d = read_data(store, days)
+
+    wb = Workbook()
+
+    wb.active.title = "Summary"
+
+    summary_sheet(wb.active, d, days)
+
+    text_sheet(wb.create_sheet("Text (English)"), d.db, "text_en", "text_eng", d.names, d.since)
+
+    text_sheet(wb.create_sheet("Text (Arabic)"), d.db, "text_ar", "text_ar", d.names, d.since)
+
+    posts_sheet(wb.create_sheet("Posts"), d)
+
+    stories_sheet(wb.create_sheet("Stories"), d)
+
+    comments_sheet(wb.create_sheet("Comments"), d)
+
+    others_comments_sheet(wb.create_sheet("Comments on others' posts"), d)
+
+    engagement_sheet(wb.create_sheet("Engagement history"), d)
+
+    mentions_sheet(wb.create_sheet("Posts by others"), d)
+
+    llm_sheet(wb.create_sheet("LLM calls"), d)
+
     store.close()
 
-    # -----------------------------------------------------
-    # SAVE — always the same file, so it's always the latest
-    # -----------------------------------------------------
+    # always the same file, so it's always the latest
     path = config.EXPORT_FILE
 
     try:
@@ -592,7 +618,7 @@ def export(days=None):
         wb.save(path)
         print("ℹ️  instagram_data.xlsx is open in Excel — saved a dated copy instead.")
 
-    print(f"✅ Exported {len(posts)} posts and {len(stories)} stories -> {path}")
+    print(f"✅ Exported {len(d.posts)} posts and {len(d.stories)} stories -> {path}")
 
     return path
 

@@ -599,7 +599,7 @@ def run(store, keywords=None):
     # ---- posts by others (already filtered for noise when collected) ----
     store.db.execute("DELETE FROM mention_insights")
 
-    mentions = [dict(r) for r in store.db.execute("SELECT * FROM mentions")]
+    mentions = [dict(r) for r in store.db.execute("SELECT * FROM mentions WHERE relevance_checked_at_utc IS NOT NULL")]
 
     for m in mentions:
 

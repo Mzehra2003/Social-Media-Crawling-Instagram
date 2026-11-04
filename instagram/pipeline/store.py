@@ -71,7 +71,8 @@ CREATE TABLE IF NOT EXISTS comments (
 );
 
 -- mentions: posts by OTHER users about a bank (browser: search + Tagged tab).
--- Only posts that pass the noise rules (pipeline/mention_filter.py) are saved.
+-- Only posts that pass the noise rules (pipeline/mention_filter.py) are saved. The analysis shows
+-- and reports only those Haiku has confirmed are about the bank (relevance_checked_at_utc).
 CREATE TABLE IF NOT EXISTS mentions (
     shortcode         TEXT NOT NULL,
     bank_id           TEXT NOT NULL,      -- the bank the post is about
@@ -142,7 +143,7 @@ CREATE TABLE IF NOT EXISTS media_text (
     PRIMARY KEY (shortcode, position)
 );
 
--- ANALYSIS — intel per post / story (the LinkedIn prototype's fields), rebuilt every run
+-- ANALYSIS — intel per post / story, rebuilt every run
 -- from caption + text in media + story links; JSON columns hold lists
 CREATE TABLE IF NOT EXISTS intel (
     shortcode         TEXT PRIMARY KEY,
@@ -720,9 +721,9 @@ class Store:
 
     def mentions_needing_comments(self, bank_ids):
         """
-        Posts by others whose comments should be collected now, once per post with every bank it
-        is about. Posts that name the bank come before ones that only tag it; then the last 90
-        days, busiest first.
+        Posts by others, confirmed by Haiku, whose comments should be collected now, once per post
+        with every bank it is about. Posts that name the bank come before ones that only tag it;
+        then the last 90 days, busiest first.
         """
 
         now = datetime.now(timezone.utc)
@@ -733,7 +734,8 @@ class Store:
 
         for r in self.db.execute(
             """SELECT shortcode, bank_id, posted_at_utc, comments, matched_on, comments_checked_at_utc FROM mentions
-               WHERE comments > 0 AND posted_at_utc >= ? AND COALESCE(comments_attempts, 0) < ?""",
+               WHERE comments > 0 AND relevance_checked_at_utc IS NOT NULL
+                 AND posted_at_utc >= ? AND COALESCE(comments_attempts, 0) < ?""",
             (self.collecting_since(), config.COMMENT_VISIT_ATTEMPTS),
         ).fetchall():
 

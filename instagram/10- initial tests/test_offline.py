@@ -519,6 +519,8 @@ store_mc = Store(os.path.join(TMP, "mention_comments.db"))
 store_mc.save_mentions([dict(shortcode="MC", bank_id=b, author="x", found_via="search", kind="image",
                              posted_at_utc=iso_days_ago(10), caption="ADCB and FAB", likes=1, comments=3, matched_on="name")
                         for b in ("adcb", "fab")])
+check("a post Haiku hasn't confirmed gets no comment visits", store_mc.mentions_needing_comments({"adcb", "fab"}) == [])
+store_mc.db.execute("UPDATE mentions SET relevance_checked_at_utc = 'now'")
 due_mc = store_mc.mentions_needing_comments({"adcb", "fab"})
 check("a post by others about two banks is visited once", len(due_mc) == 1 and sorted(due_mc[0]["bank_ids"]) == ["adcb", "fab"])
 row = {"comment_id": "c1", "text": "adcb and fab", "kept_because": "names the bank"}
@@ -527,6 +529,7 @@ check("comments on posts by others: one row per comment and bank, seen again is 
       and store_mc.save_mention_comments("MC", {"adcb": [row], "fab": [row]}) == 0
       and store_mc.db.execute("SELECT COUNT(*) FROM mention_comments").fetchone()[0] == 2)
 check("…and the post isn't due again", store_mc.mentions_needing_comments({"adcb", "fab"}) == [])
+store_mc.db.execute("UPDATE mentions SET relevance_checked_at_utc = NULL")
 checking = [m for m in store_mc.mentions_to_check() if m["bank_id"] == "adcb"][0]
 store_mc.save_relevance(checking, False, "Only an address.")
 store_mc.save_relevance([m for m in store_mc.mentions_to_check() if m["bank_id"] == "fab"][0], True, "About the bank.")
