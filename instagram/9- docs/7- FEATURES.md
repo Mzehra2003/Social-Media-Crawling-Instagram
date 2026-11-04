@@ -118,7 +118,7 @@ Rules come first because they are instant, need no outside service, and every de
 - **What:** every text row carries its link, numbers at that run and its stored image, video or screenshot. Excel shows these as plain columns and click-through links.
 - **Why:** a reader must be able to go from any sentence to its source in one click.
 - **Purpose:** every finding can be traced to its evidence.
-- **Proven by:** a check on 2026-11-04 of the metadata of every text row: no problems, and all 1,411 files named exist.
+- **Proven by:** a check on 2026-11-04 of the metadata of every text row: no problems, and all 2,513 files named exist.
 
 ## Trust and control
 
