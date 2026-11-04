@@ -96,6 +96,7 @@ An audit of the database showed that most tables were already protected by uniqu
 - **Noise in two steps:** fixed rules while collecting, then Haiku confirming each post is about the bank. Posts by others went from 562 to 435 despite the wider search, with the reason recorded for each one set aside.
 - **Comments on posts by others**, with a recorded reason per comment. Comments missed since the first run are collected, and failed visits are retried.
 - **Gaps between runs filled:** images and videos are read back to the first run and the 14 days of history it collected, newest first, with a time limit per run. Picture and video details (people tagged, place, music, length, size) are stored.
+- **Daily time on a laptop:** speech is no longer read on stories, and media reading stops after 2 hours per run; the rest carries over.
 - **Instagram's comment format** changed on 2026-11-04; the collector reads the old and the new name.
 - **Daily run:** tried every hour until that day's run has finished; a run that dies releases its lock at once; the machine stays awake during a run; the team is told about a gap. Tested end to end with Windows Task Scheduler against a run in progress.
 

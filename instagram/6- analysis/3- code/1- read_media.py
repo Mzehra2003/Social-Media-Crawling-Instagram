@@ -433,7 +433,10 @@ class MediaReader:
 
         # speech has its own rules and can't spoil the scenes: if it fails, the scenes are still kept
         try:
-            speech, language, note = self.speech.transcribe(path)
+            if item.get("kind") == "story" and not config.READ_STORY_SPEECH:
+                speech, language, note = "", None, "speech isn't read on stories"
+            else:
+                speech, language, note = self.speech.transcribe(path)
         except Exception as e:
             speech, language, note = "", None, f"speech failed: {e}"
 
@@ -460,7 +463,7 @@ class MediaReader:
         """Media never read, videos not yet broken into scenes, and failures still worth retrying.
         Items marked unreadable are never tried again."""
 
-        query = f"""SELECT m.shortcode, m.position, m.type, m.local_path, p.bank_id, t.attempts
+        query = f"""SELECT m.shortcode, m.position, m.type, m.local_path, p.bank_id, p.kind, t.attempts
                     FROM media m JOIN posts p ON p.shortcode = m.shortcode
                     LEFT JOIN media_text t ON t.shortcode = m.shortcode AND t.position = m.position
                     WHERE m.local_path IS NOT NULL

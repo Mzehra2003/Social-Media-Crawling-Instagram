@@ -202,6 +202,15 @@ row = rules_store.db.execute("SELECT * FROM media_text WHERE shortcode = 'ERR'")
 check(f"…and given up after {rm.MAX_ATTEMPTS} failed runs", row["status"] == "unreadable" and broken.pending() == [])
 
 
+story_reader = rm.MediaReader(rules_store, ocr=FakeOCR(), speech=None)
+story_reader._speech = type("NoSpeechCalls", (), {"transcribe": lambda self, path: 1 / 0})()
+story_file = next(os.path.join(root, f) for root, _, files in os.walk(TMP) for f in files if f.endswith(".mp4") and os.path.getsize(os.path.join(root, f)) > 1000)
+story_result = story_reader.read_item({"type": "video", "kind": "story", "position": 0,
+                                       "local_path": os.path.relpath(story_file, config.DATA_DIR)})
+check("stories: scenes and text are read, speech isn't", story_result["speech"] == ""
+      and story_result["notes"] == "speech isn't read on stories" and story_result["scenes"] is not None)
+
+
 class BrokenSpeech:
     def transcribe(self, path):
         raise RuntimeError("audio decoder crashed")

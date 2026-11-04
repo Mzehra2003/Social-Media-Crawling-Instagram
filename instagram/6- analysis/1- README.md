@@ -35,7 +35,7 @@ Four steps, one script each, run in this order by `../3- main.py` after collecti
   2. those moments are read, at most 15 per video, **spread across the whole video**. A moment becomes a new scene if its picture **or its text** differs from the last scene's.
 
   Each scene gets a **screenshot** (saved next to the video in `8- data/media/<bank>/<post>/scenes/`) and its text.
-- **Speech:** **Whisper** (local speech-to-text) turns what is said in each video into text, in Arabic or English, and records the language. Parts with only music are skipped.
+- **Speech:** **Whisper** (local speech-to-text) turns what is said in each post's video into text, in Arabic or English, and records the language. Parts with only music are skipped. Stories get scenes and text only (`READ_STORY_SPEECH` in `config.py`), because speech is the slow part of a video and stories are most of the videos.
 - **Hard rules, so no file can crash a run:** every image and video ends with one outcome, recorded with its reason in `status` and `notes`:
 
   | Situation | Outcome |
@@ -62,7 +62,7 @@ Four steps, one script each, run in this order by `../3- main.py` after collecti
 
 The Excel export shows the text as **"Text in images/video"** next to each caption and story.
 
-**Speed**, measured on a laptop: under a minute per image, and about 4 to 13 minutes per video. It only reads media not read yet, newest first, about 30–60 minutes on a normal day. It goes back to the first run and the 14 days of history that run collected. Each run stops after **2 hours** (`ANALYSIS_MAX_HOURS`) and the rest carries over; `--all` reads every stored post, however old, with no time limit.
+**Speed**, measured on a laptop: under a minute per image, and about 4 to 13 minutes per video. It only reads media not read yet, newest first. It goes back to the first run and the 14 days of history that run collected. Each run stops after **2 hours** (`ANALYSIS_MAX_HOURS`) and the rest carries over; `--all` reads every stored post, however old, with no time limit.
 
 ## Step 2 — English + Arabic text tables (`2- text_tables.py` → `text_en`, `text_ar`)
 

@@ -225,6 +225,8 @@ VIDEO_MAX_READS = 15               # at most this many frames read per video, sp
 WHISPER_MODEL = "small"            # speech-to-text model (local): tiny / base / small / medium
                                    # — bigger is more accurate on Arabic but slower
 
+READ_STORY_SPEECH = False          # speech-to-text is the slow part of a video; stories get scenes and text only
+
 ANALYSIS_MAX_HOURS = 2             # media reading per run, newest first; the rest carries over to the next run
 
 REPORT_DAYS = 7                    # bank reports cover the last 7 days
