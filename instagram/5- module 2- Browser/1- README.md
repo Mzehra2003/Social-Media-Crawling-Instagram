@@ -33,8 +33,9 @@ flowchart LR
 |---|---|
 | **Posts, reels, carousels** | Shortcode, exact time, caption, type, every image/video and slide, likes, comment count, **reposts**, collaborators. Each visit also adds an engagement reading. |
 | **Stories** | Time posted and expiry, image/video file, and in `extras`: **links** (unwrapped to the real address, campaign tags kept), **@mentions**, **hashtags**, **posts shared to the story** |
-| **Posts by others** (`mentions` table) | Posts by other users found through each bank's hashtag search and its **Tagged** tab: who posted, caption, time, likes, comments. **Only posts that pass the noise rules are saved** (below). |
-| **Comments** (`comments` table) | Username, text, time, likes, number of replies, **reply-to** (for replies), and whether **the bank itself** wrote it. Collected when a post is **2 days old** and again at **7 days**, up to 100 per post (the bank's own replies are always kept). |
+| **Posts by others** (`mentions` table) | Posts by other users found by searching each bank's hashtag and its name in English and Arabic, and through its **Tagged** tab: who posted, caption, time, likes, comments. **Only posts from the last 12 months that pass the noise rules are saved** (below). |
+| **Comments on posts by others** (`mention_comments` table) | The same fields, per bank, when a comment tags or names the bank, replies in such a thread, or is a real comment on a post about only that bank; each records why (`kept_because`). |
+| **Comments** (`comments` table) | Username, text, time, likes, number of replies, **reply-to** (for replies), and whether **the bank itself** wrote it. Collected when a post is **2 days old** and again at **7 days**, up to 200 per post (the bank's own replies are always kept, and real comments go ahead of ones that only tag a friend). |
 
 Text written *on* an image or video stays inside the saved file. Reading it is part of the next step (making sense of the data), not collection.
 
@@ -43,10 +44,14 @@ Instagram search is noisy, so each post found is checked against every bank (`pi
 
 | A post counts for a bank if it… | Example |
 |---|---|
-| tags the bank (photo tag, co-author, Tagged tab) or @mentions it | "Thank you @adib_bank" |
+| @mentions the bank in its text | "Thank you @adib_bank" |
 | names the bank in its text (`words`) | "Emirates NBD customers report disruption to the ENBD X app" |
 | uses a name that's also a first name or common word (`common_words`) **with** a banking or UAE word | "ADIB takes over Corniche Street across Abu Dhabi" ✅ · "Happy birthday Adib" ❌ |
+| writes a name in capitals that only then means the bank (`capital_words`) **with** a banking word | "Hana Al Rostamani, CEO of FAB" ✅ · "Looking fab" ❌ |
 | names the bank only in hashtags **with** a banking word | "Zero balance account #adcb #bank" ✅ · "Karama metro #adcb" ❌ |
+| tags the bank in the picture (photo tag, co-author, Tagged tab) **with** a banking word | "My new card arrived" ✅ · a sponsor's logo on a football result ❌ |
+
+A post is never counted if it's a job advert, a trading advert, about a place ("near ADCB metro"), another meaning of the name (Al-Mashreq University), or the bank's business in another country with no UAE word. The log counts what each rule leaves out. After collecting, Haiku checks that each remaining post and comment is really about the bank ([7- FEATURES.md](../9-%20docs/7-%20FEATURES.md)).
 
 Posts by the bank's own accounts (`own_accounts`, e.g. its country accounts) never count. A post naming two banks counts for both, and news about one bank found while searching another is credited to the right bank. Fancy Unicode letters (𝐀𝐃𝐈𝐁), invisible characters and names written next to other scripts are handled.
 
@@ -55,12 +60,12 @@ Posts by the bank's own accounts (`own_accounts`, e.g. its country accounts) nev
 2. **Stories** for every bank (they expire after 24h). It clicks "View story" by itself. "No active stories" is normal.
 3. **Profiles** of every bank: covers the last 14 days for **reposts** and, if the API failed, the posts themselves.
 4. **Missing videos:** opens each post whose video file is missing and downloads it.
-5. **Posts by others** (every 12 hours): searches each bank's hashtags and opens its Tagged tab.
-6. **Comments:** opens each post that's due, loads more comments, and opens reply threads.
+5. **Posts by others** (every 12 hours): one search per bank, in turn (hashtag, English name, Arabic name), and its Tagged tab.
+6. **Comments:** opens each post that's due, loads more comments, and opens reply threads, busiest first. 15 of the 50 visits are reserved for posts by others that Haiku has confirmed.
 
 When both modules finish, `3- main.py` runs a short **after-API pass** (`--after-api`) only if something is left that could only be known once the API finished: withheld videos, or a bank the API just failed on.
 
-Safety: a cap on page visits per run (anything left carries over to the next run) and randomised pauses, both in `config.py`. Only stories, posts and comments belonging to the bank's own posts are kept (the story viewer moves on automatically to other accounts).
+Safety: a cap on page visits per run (anything left carries over to the next run) and randomised pauses, both in `config.py`. Only stories and posts belonging to the bank itself are saved as its own (the story viewer moves on automatically to other accounts).
 
 ## Files
 | File | Purpose |
