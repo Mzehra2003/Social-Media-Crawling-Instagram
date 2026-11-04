@@ -94,8 +94,9 @@ An audit of the database showed that most tables were already protected by uniqu
 ### 2026-11-04 — Customer voices beyond the banks' own posts; no gaps in data or in days
 - **Searches by bank name**, in English and Arabic, alongside hashtags. The first test found 310 posts about the banks that hashtag search had not reached.
 - **Noise in two steps:** fixed rules while collecting, then Haiku confirming each post is about the bank. Posts by others went from 562 to 435 despite the wider search, with the reason recorded for each one set aside.
-- **Comments on posts by others**, with a recorded reason per comment. The backlog of comments on older bank posts is now worked through, and failed visits are retried.
-- **All media read:** the 14-day limit on reading was replaced by a time limit per run, newest first, so older posts are read too. Picture and video details (people tagged, place, music, length, size) are stored.
+- **Comments on posts by others**, with a recorded reason per comment. Comments missed since the first run are collected, and failed visits are retried.
+- **Gaps between runs filled:** images and videos are read back to the first run and the 14 days of history it collected, newest first, with a time limit per run. Picture and video details (people tagged, place, music, length, size) are stored.
+- **Instagram's comment format** changed on 2026-11-04; the collector reads the old and the new name.
 - **Daily run:** tried every hour until that day's run has finished; a run that dies releases its lock at once; the machine stays awake during a run; the team is told about a gap. Tested end to end with Windows Task Scheduler against a run in progress.
 
 ---

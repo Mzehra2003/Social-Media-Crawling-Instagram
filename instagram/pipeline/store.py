@@ -655,6 +655,17 @@ class Store:
 
         return new
 
+    def collecting_since(self):
+        """The start of the period the crawler is responsible for: the first run, and the
+        ENGAGEMENT_TRACK_DAYS of history that run collected. Comments and media are read back to
+        here, so a gap between runs is filled, without reaching back through a bank's whole history."""
+
+        first = self.db.execute("SELECT MIN(started_at_utc) FROM runs").fetchone()[0]
+
+        start = datetime.fromisoformat(first) if first else datetime.now(timezone.utc)
+
+        return (start - timedelta(days=config.ENGAGEMENT_TRACK_DAYS)).isoformat()
+
     def mentions_to_check(self):
         """Posts by others that Haiku hasn't checked yet."""
 
@@ -683,7 +694,8 @@ class Store:
         Bank posts whose comment text should be collected now (each marked "backlog" or not):
         - has comments, and never checked, or checked early and now old enough for the final check
         - up to ENGAGEMENT_TRACK_DAYS old first, newest first
-        - backlog: older posts never checked (a failed visit, a gap in runs), busiest first
+        - backlog: older posts never checked (a failed visit, a gap in runs), busiest first, back to
+          collecting_since()
         A post whose comments couldn't be read after COMMENT_VISIT_ATTEMPTS visits is given up on.
         """
 
@@ -695,10 +707,10 @@ class Store:
 
         for r in self.db.execute(
             """SELECT shortcode, bank_id, posted_at_utc, comments, comments_checked_at_utc FROM posts
-               WHERE kind != 'story' AND comments > 0 AND posted_at_utc IS NOT NULL
+               WHERE kind != 'story' AND comments > 0 AND posted_at_utc >= ?
                  AND COALESCE(comments_attempts, 0) < ?
                ORDER BY posted_at_utc DESC""",
-            (config.COMMENT_VISIT_ATTEMPTS,),
+            (self.collecting_since(), config.COMMENT_VISIT_ATTEMPTS),
         ).fetchall():
 
             if r["bank_id"] in bank_ids and comments_due(r, now):
@@ -721,11 +733,11 @@ class Store:
 
         for r in self.db.execute(
             """SELECT shortcode, bank_id, posted_at_utc, comments, matched_on, comments_checked_at_utc FROM mentions
-               WHERE comments > 0 AND COALESCE(comments_attempts, 0) < ?""",
-            (config.COMMENT_VISIT_ATTEMPTS,),
+               WHERE comments > 0 AND posted_at_utc >= ? AND COALESCE(comments_attempts, 0) < ?""",
+            (self.collecting_since(), config.COMMENT_VISIT_ATTEMPTS),
         ).fetchall():
 
-            if r["posted_at_utc"] and r["bank_id"] in bank_ids and comments_due(r, now):
+            if r["bank_id"] in bank_ids and comments_due(r, now):
                 posts.setdefault(r["shortcode"], dict(r, bank_ids=[]))["bank_ids"].append(r["bank_id"])
 
         return sorted(posts.values(), key=lambda p: (p["matched_on"] == "tag", p["posted_at_utc"] < recent, -p["comments"]))

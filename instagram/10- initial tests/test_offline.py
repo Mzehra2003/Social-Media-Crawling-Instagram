@@ -357,8 +357,12 @@ check("stories have no engagement rows",
 store6.upsert(dict(base, shortcode="NEWPOST", source="api", comments=5, posted_at_utc=iso_days_ago(1)))
 store6.upsert(dict(base, shortcode="NOCOMM", source="api", comments=0, posted_at_utc=iso_days_ago(4)))
 store6.upsert(dict(base, shortcode="OLDPOST", source="api", comments=9, posted_at_utc=iso_days_ago(30)))
+store6.upsert(dict(base, shortcode="HISTORY", source="api", comments=9, posted_at_utc=iso_days_ago(60)))
+store6.db.execute("UPDATE posts SET comments_attempts = 0")
+store6.db.execute("INSERT INTO runs (bank_id, collector, task, started_at_utc) VALUES ('adcb', 'browser', 'profile', ?)",
+                  (iso_days_ago(20),))
 due = store6.posts_needing_comments({"adcb"})
-check("comments due: 2+ days old with comments, recent posts first; older ones never read are the backlog",
+check("comments due: 2+ days old with comments, recent posts first; older ones are the backlog, back to the first run only",
       [(p["shortcode"], p["backlog"]) for p in due] == [("P1", False), ("OLDPOST", True)])
 for _ in range(config.COMMENT_VISIT_ATTEMPTS):
     store6.comment_visit_started("posts", "OLDPOST")
@@ -453,6 +457,11 @@ check("noise is never saved", "NOISE" not in found)
 check("the bank's own posts and sub-brand accounts are not 'others'", "OWN" not in found and "SUB" not in found)
 check("a post that tags the bank and is about banking is saved even without naming it", "TAG1" in found)
 check("home-feed recommendations are ignored", "FEED" not in found)
+RENAMED = {"require": [{"__bbox": {"result": {"data": {"comments_media": {"comments_connection": {"edges": [{"node": {
+    "pk": "c9", "text": "My card works", "created_at": 1793000000, "user": {"username": "someone"}, "child_comment_count": 0,
+    "parent_comment_id": None}}]}}}}}}]}
+check("comments as Instagram sends them since 2026-11-04 (comments_connection) are read",
+      [c["comment_id"] for c in ig_browser.comments_from_captured(captured(RENAMED), "adcb")] == ["c9"])
 check("the post records whether it names or only tags the bank",
       found["RUN1"]["matched_on"] == "name" and found["TAG1"]["matched_on"] == "tag")
 config.BANKS = [MBANK]

@@ -666,9 +666,14 @@ async def load_more_comments(page, captured, handle):
 
     size = page.viewport_size or {"width": 1280, "height": 720}
 
+    nothing_new = 0
+
     for _ in range(config.COMMENT_LOAD_ROUNDS):
 
-        if len(comments_from_captured(captured, handle)) >= config.COMMENTS_MAX_PER_POST:
+        loaded = len(comments_from_captured(captured, handle))
+
+        # enough, or the post's comments have all loaded: no need to keep scrolling
+        if loaded >= config.COMMENTS_MAX_PER_POST or nothing_new >= 2:
             break
 
         more = page.get_by_role("button", name=re.compile("load more comments", re.I))
@@ -684,6 +689,8 @@ async def load_more_comments(page, captured, handle):
             pass
 
         await page.wait_for_timeout(small_pause_ms())
+
+        nothing_new = 0 if len(comments_from_captured(captured, handle)) > loaded else nothing_new + 1
 
     replies = page.get_by_text(re.compile(r"view (all )?\d*\s*repl", re.I))
 
@@ -716,7 +723,7 @@ async def capture_embedded(page, captured):
 
     for text in scripts:
 
-        if "taken_at" not in (text or "") and "comments__connection" not in (text or ""):
+        if not any(mark in (text or "") for mark in ("taken_at", "comments__connection", "comments_connection")):
             continue   # no post, story or comment data in this block
 
         body = parse_json_body(text)

@@ -53,7 +53,8 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 ## 4. Comments
 
 - **One browser visit per post**, at 2 days old and again at 7 days, up to 200 comments per post (the bank's own replies are always kept, and real comments go ahead of ones that only tag a friend). Giveaway posts with thousands of comments are therefore sampled.
-- After a gap or on a first run, more posts are due than one run's visit limit allows, so **the rest carries over** to the next run. At about 30 comment visits per run, the backlog of 525 posts from before 2026-11-04 takes about 18 daily runs.
+- After a gap or on a first run, more posts are due than one run's visit limit allows, so **the rest carries over** to the next run. Posts older than the first run, and the 14 days of history it collected, are not visited.
+- **Instagram's format can change.** On 2026-11-04 it renamed the block holding comments; the visits were reported as failed under **Needs attention**, and the collector now reads both names. A post that returns no comments is given up on after 3 visits.
 - **Instagram has no comment search.** A comment that tags or names a bank can only be found on a post the crawler opens: the bank's own posts and the posts by others it has collected. A comment on any other post isn't reachable.
 - Stored **with usernames** (personal data), to be filtered or anonymised later if required (see [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md)).
 

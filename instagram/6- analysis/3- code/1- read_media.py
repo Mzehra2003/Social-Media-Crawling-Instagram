@@ -456,7 +456,7 @@ class MediaReader:
     # -----------------------------------------------------
     # which media still need reading
     # -----------------------------------------------------
-    def pending(self, days=None, limit=None):
+    def pending(self, since=None, limit=None):
         """Media never read, videos not yet broken into scenes, and failures still worth retrying.
         Items marked unreadable are never tried again."""
 
@@ -470,9 +470,9 @@ class MediaReader:
 
         params = []
 
-        if days:
+        if since:
             query += " AND p.posted_at_utc >= ?"
-            params.append((datetime.now(timezone.utc) - timedelta(days=days)).isoformat())
+            params.append(since)
 
         if not self.can_hear():
             query += " AND m.type != 'video'"
@@ -528,14 +528,13 @@ class MediaReader:
         if rows:
             log.info("Picture fingerprints added to %d media item(s).", len(rows))
 
-    def run(self, days=None, limit=None, max_hours=None):
+    def run(self, since=None, limit=None, max_hours=None):
 
         self.fill_picture_hashes()
 
-        items = self.pending(days, limit)
+        items = self.pending(since, limit)
 
-        log.info("%d media item(s) to read%s", len(items),
-                 f" (posts from the last {days} days)" if days else "")
+        log.info("%d media item(s) to read%s", len(items), f" (posts since {since[:10]})" if since else "")
 
         outcomes = {"ok": 0, "failed": 0, "unreadable": 0}
 
@@ -598,7 +597,8 @@ def main():
     parser = argparse.ArgumentParser(description="Read text in images, break videos into scenes, transcribe speech")
 
     parser.add_argument("--all", action="store_true",
-                        help=f"everything left, even past the {config.ANALYSIS_MAX_HOURS}-hour limit per run")
+                        help="every stored post however old, with no time limit (normally: posts since the "
+                             f"first run, up to {config.ANALYSIS_MAX_HOURS} hours per run)")
 
     parser.add_argument("--limit", type=int, help="read at most this many media items")
 
@@ -608,7 +608,8 @@ def main():
 
     store = Store()
 
-    code = MediaReader(store).run(limit=args.limit, max_hours=None if args.all else config.ANALYSIS_MAX_HOURS)
+    code = (MediaReader(store).run(limit=args.limit) if args.all else
+            MediaReader(store).run(store.collecting_since(), args.limit, config.ANALYSIS_MAX_HOURS))
 
     store.close()
 

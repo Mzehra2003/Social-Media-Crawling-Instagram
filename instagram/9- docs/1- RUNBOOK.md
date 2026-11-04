@@ -33,10 +33,10 @@ flowchart TD
 ```
 - **Module 1 and Module 2 run at the same time.** Without an API token, only the browser runs and it collects everything.
 - Each run **re-reads every post from the last 14 days**, so likes, comment counts, views and reposts are tracked over time (every reading is kept), and continues until it reaches posts already saved, so a skipped day loses nothing.
-- **Comment text** is collected when a post is 2 days old and again at 7 days. Older posts never read, and visits that failed, stay due as a backlog, busiest first. Each run works through as many as the browser's visit limit allows and **the rest carries over** to the next run.
+- **Comment text** is collected when a post is 2 days old and again at 7 days. Posts missed since the first run (a failed visit, a gap between runs) stay due as a backlog, busiest first. Each run works through as many as the browser's visit limit allows and **the rest carries over** to the next run.
 - **Posts by others** (that tag or name a bank) are searched by hashtag, English name and Arabic name, one search per bank per run in turn, plus the bank's Tagged tab. Only posts from the last 12 months that pass the noise rules are saved, and Haiku confirms each one is really about the bank.
 - **Comments on posts by others** use 15 of the 50 visits per run. A comment is kept if it tags or names the bank, replies in such a thread, or is a real comment on a post about only that bank; each row says why (`kept_because`).
-- **Images and videos** are read newest first, up to 6 hours per run (`ANALYSIS_MAX_HOURS`); the rest carries over, so no post is left unread however old it is.
+- **Images and videos** are read newest first, up to 6 hours per run (`ANALYSIS_MAX_HOURS`); the rest carries over. This covers posts since the first run, and the 14 days of history that run collected, so a gap between runs is filled.
 - If the API fails for a bank, the browser covers that bank **in the same run**.
 - A bank collected successfully in the last 2 hours is skipped, so running twice by accident does nothing.
 - Collection takes **about 5–20 minutes**, depending on how many comments are due.
