@@ -36,7 +36,7 @@ flowchart TD
 - **Comment text** is collected when a post is 2 days old and again at 7 days. Posts missed since the first run (a failed visit, a gap between runs) stay due as a backlog, busiest first. Each run works through as many as the browser's visit limit allows and **the rest carries over** to the next run.
 - **Posts by others** (that tag or name a bank) are searched by hashtag, English name and Arabic name, one search per bank per run in turn, plus the bank's Tagged tab. Only posts from the last 12 months that pass the noise rules are saved, and Haiku confirms each one is really about the bank.
 - **Comments on posts by others** use 15 of the 50 visits per run. A comment is kept if it tags or names the bank, replies in such a thread, or is a real comment on a post about only that bank; each row says why (`kept_because`).
-- **Images and videos** are read newest first, up to 6 hours per run (`ANALYSIS_MAX_HOURS`); the rest carries over. This covers posts since the first run, and the 14 days of history that run collected, so a gap between runs is filled.
+- **Images and videos** are read newest first, up to 2 hours per run (`ANALYSIS_MAX_HOURS`); the rest carries over. This covers posts since the first run, and the 14 days of history that run collected, so a gap between runs is filled.
 - If the API fails for a bank, the browser covers that bank **in the same run**.
 - A bank collected successfully in the last 2 hours is skipped, so running twice by accident does nothing.
 - Collection takes **about 5–20 minutes**, depending on how many comments are due.
@@ -86,6 +86,7 @@ python "instagram/3- main.py" --schedule     # registers it with the operating s
 - It first checks the machine is ready and says exactly what is missing (packages, the Instagram login, keys).
 - It uses Windows Task Scheduler, or cron on Linux and Mac, at `RUN_TIME_UAE` in `config.py` (09:00 UAE by default; the time is converted to the machine's clock).
 - **It tries every hour until that day's run has finished** (`--if-due`, which does nothing once it has). A machine that was off, a restart in the middle of a run, or a crash therefore costs an hour, not a day. On Windows the machine also wakes for the 09:00 start and stays awake during the run.
+- **The machine can be shut down at any time.** Everything saves as it goes; an interrupted run starts again at the next hourly try once the machine is back on, and carries on from where it stopped.
 - A run that crashes 3 times in a day stops for that day and alerts the team. A run stopped by a login check isn't repeated until the next day: Instagram must not see a login check retried.
 - `python "instagram/3- main.py" --status` shows whether it is registered, when the last complete run was, and how today's is going.
 - If the last complete run is over 26 hours old, the team is told. **To be told when the machine itself is off**, set `HEARTBEAT_URL` in `instagram/.env` to a monitor such as healthchecks.io, which alerts when the call after each run doesn't arrive.
