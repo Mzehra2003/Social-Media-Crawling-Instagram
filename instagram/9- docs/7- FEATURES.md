@@ -22,32 +22,67 @@ Usable data on what five UAE banks publish on Instagram and what customers say a
 - **Purpose:** what banks promote short-term, which leaves no other record.
 - **Proven by:** every story stored has its file and its dates. Stories that expire between two runs can't be recovered, which is why the daily run retries until it succeeds.
 
-### Search by bank name, in English and Arabic
-- **What:** each bank is searched by hashtag, English name and Arabic name, one search per run in turn, plus its Tagged tab every run.
-- **Why:** a hashtag only finds people who used it. Customers often just write the bank's name. Taking turns keeps the Instagram visits per run low.
-- **Purpose:** what people say about a bank without tagging it.
-- **Proven by:** the first test of the name searches found 310 posts about the banks that hashtag search had not reached.
-
 ### Comments, on the banks' posts and on posts by others
 - **What:** comment text and replies from the banks' own posts, and from posts by others about a bank, each comment recording why it was kept.
-- **Why:** comments are where customers actually speak. Instagram has no comment search, so a comment can only be read by opening its post.
+- **Why:** comments are where customers actually speak. Which comments are kept on posts by others: [Keyword search, step 4](#step-4-customer-replies-on-those-posts).
 - **Purpose:** customer questions, complaints and opinions, including those not addressed to the bank.
 - **Proven by:** `test_offline.py`; a live run on 2026-11-04. Posts with too many comments are sampled (200 per post), real comments first.
 
-## Keeping noise out
+## Keyword search: what people say about a bank
 
-### Noise rules while collecting
-- **What:** fixed rules in `1- collection_rules.yaml` decide whether a post counts. The name must appear in a way that means the bank: a common name like "Adib" needs a banking or UAE word, "FAB" must be in capitals with a banking word, and a photo tag alone needs a banking word. Job adverts, trading adverts, places ("near ADCB metro"), other meanings of a name and other countries are rejected. Posts over 12 months old are not collected.
-- **Why rules first:** instant, free of any outside service, editable without code, and every decision can be explained. The log counts what each rule rejects, so a rule that rejects too much shows up.
-- **Purpose:** the obvious noise never enters the database.
-- **Proven by:** replayed on all stored search results before going live; hand-checked real cases in `6- analysis/4- check_examples.yaml`, re-run with the tests.
+**Purpose:** find posts that name a bank with or without tagging it, and the customer replies under them, without letting noise in. A name search alone is noisy: "Adib" is also a first name, ADCB is also a metro station, and "fab" is an everyday word. Each post therefore passes the steps below in order, and each step handles what the one before can't.
 
-### Relevance check by Haiku
-- **What:** Haiku reads each remaining post and each comment on a post by others, and answers one question: is this really about the bank? A post naming a bank only in passing goes to `mentions_not_about` with the reason. A comment that says nothing about the bank or banking is marked and shown nowhere.
-- **Why:** rules can match words but can't judge meaning. A shop "behind ADIB", a share sale listing its receiving banks and a prayer under a bank post all pass any word rule.
-- **Purpose:** what reaches Excel, reports and translations is about the bank.
-- **Safeguards:** only confirmed posts reach Excel, reports and comment visits. Every decision is in the LLM call log, and the reason is kept for checking.
-- **Proven by:** hand checks on 2026-11-04. In random samples of 60 kept posts all were on topic; 60 rejected posts led to a broader prompt that brought 19 back; about 46 of 50 kept comments and about 34 of 35 set-aside comments were judged correct. This is a high-accuracy filter on a judgement call, not a guarantee: expect occasional borderline cases.
+**Where it lives:** the words in `1- collection_rules.yaml` (editable without code), the rules in `pipeline/mention_filter.py`, the searches in `ig_browser.py`, the check by Haiku in `2- text_tables.py`.
+
+### Step 1: finding posts
+
+| Component | What it does | Why |
+|---|---|---|
+| Three search terms per bank | A hashtag, the English name and the Arabic name | A hashtag only finds people who used it. Customers often just write the name, and many write in Arabic. Instagram has no search by @name. |
+| One term per run, in turn | Each bank's three terms take turns, so each returns every 3 days | Keeps Instagram visits low and leaves room in the limit of 50 visits per run for comments |
+| Tagged tab, every run | Opens the bank's Tagged tab | Finds people who tag the bank in the picture, which a text search can miss |
+| Every post checked against all five banks | A post is saved once per bank it is about | A post found while searching one bank can be about another |
+
+### Step 2: fixed rules, before anything is saved
+
+| Component | What it does | Why |
+|---|---|---|
+| The bank's own accounts | Never counted, including its country accounts | This data is what others say, not what the bank publishes |
+| 12-month limit | Older posts are left out. A page with no date gets it from the post's shortcode | Searches return old posts, and the crawler's job is current activity |
+| Reject list | Job adverts, trading adverts, places ("near ADCB metro") and other meanings of a name are out, even when the bank is named | These name a bank without being about it, and their wording is reliable enough for a fixed rule |
+| Other countries | Out unless a UAE word also appears. The bank's own name doesn't count as one, so "Emirates NBD" alone doesn't pass | The scope is the banks' UAE business |
+| Careful text matching | Whole words, plurals, Arabic spelling variants and fancy letters (𝐀𝐃𝐈𝐁) | One spelling covers the others, and "مصر" (Egypt) doesn't match inside "مصرف" (bank) |
+| Name rules | Decide whether what's left counts (table below) | The more ambiguous the name, the more evidence is required |
+
+| The post has | It counts when | Why |
+|---|---|---|
+| The full name ("Emirates NBD", "بنك المشرق") or an @mention of the bank | Always | Means only the bank |
+| A name that is also a first name ("Adib") | With a banking or UAE word, or a tag of the bank | "Happy birthday Adib" isn't about a bank |
+| A name that is also an everyday word ("FAB") | In capitals, with a banking word or a tag of the bank | "fab dress" isn't about a bank |
+| The name only in hashtags | With a banking word | #adcb on a metro photo isn't about the bank |
+| Only a photo tag, co-author credit or a place on the Tagged tab | With a banking word | Often a sponsor's logo on a sports result |
+
+Rules come first because they are instant, need no outside service, and every decision can be explained. The collection log counts what each rule leaves out, so a rule that rejects too much shows up.
+
+### Step 3: relevance check by Haiku
+
+- **What:** Haiku reads each post that passed the rules and answers one question: is this really about the bank? Its own products, service, results, leaders, staff and events, and customers' experiences, count. A name used as a landmark, or a list of banks in a post about something else, doesn't.
+- **Why:** rules match words but can't judge meaning. In the first hand check, about 1 in 4 name-search results named a bank only in passing.
+- **Safeguards:** only confirmed posts reach Excel, reports, translation and comment visits. A rejected post goes to `mentions_not_about` with the reason, so the decision can be checked, and isn't saved again. If there's no usable answer, the post is asked about again next run. Personal numbers are masked before sending, and every call is in the LLM call log.
+
+### Step 4: customer replies on those posts
+
+- **What:** Instagram has no comment search, so comments can only be read by opening a post. Confirmed posts get a share of each run's visits (15). A comment is kept if it tags or names the bank, replies in a kept thread, or is a real comment on a post about that bank alone. Adverts and empty praise are out. Each row records why it was kept (`kept_because`).
+- **Why "that bank alone":** on a post naming two banks, a general comment can't be assigned to either, so it needs to name the bank.
+- **Then Haiku:** rules let prayers, jokes and chat through, so Haiku checks each comment. Only those saying something about the bank or banking are shown (`relevant` = 1). The rest stay stored, with the reason, and appear nowhere.
+
+### Results and proof
+
+- **On 2026-11-04:** 459 confirmed posts (430 from searches, 29 from Tagged tabs) and 193 set aside; 276 comments checked, with 94 kept and 182 set aside. Comment visits to posts by others continue through the daily runs. A post naming two banks counts once per bank.
+- **Coverage:** the first test of the name searches found 310 posts about the banks that hashtag search had not reached.
+- **Rules:** replayed on all stored search results before going live. 27 hand-checked real posts in `6- analysis/4- check_examples.yaml`, 13 of them noise, are re-run with the tests.
+- **Haiku, by hand on 2026-11-04:** in a sample of 60 kept posts all were on topic. A sample of 60 rejected posts showed about 7 were too strict, which led to a broader prompt that brought back 19 posts. About 46 of 50 kept comments and about 34 of 35 set-aside comments were judged correct.
+- **Limits:** relevance is a judgement call, so expect occasional borderline cases. Instagram's search shows top posts rather than every post, so this is a strong sample rather than a full count. A bank named only inside a picture or video isn't recognised ([Known limitations](2-%20KNOWN_LIMITATIONS.md#5-posts-by-others)).
 
 ## Understanding media
 
@@ -62,16 +97,18 @@ Usable data on what five UAE banks publish on Instagram and what customers say a
 - **What:** people tagged, place, music, video length, size and Instagram's picture descriptions, in `posts.extras` and in the metadata of every text row.
 - **Why:** Instagram sends these with the post, and they show partners and creative choices.
 - **Purpose:** context for each post, available wherever its text appears. Instagram sends some of these only on some posts.
+- **Proven by:** `test_offline.py`, on a post carrying each of these.
 
 ### Catching up on gaps
 - **What:** media and comments missed since the first run, and the 14 days of history it collected, stay due until read. Each run works newest first, with limits on visits and reading time.
 - **Why:** a missed day should cost a delay, not data. The limits keep each run short, and the rest carries over.
 - **Purpose:** no holes in the period the crawler is responsible for, without reaching back through a bank's whole history.
+- **Proven by:** `test_offline.py` (what is due, in what order, back to the first run only). On 2026-11-04 every image and video since the first run was read, with none failed.
 
 ## Text and translation
 
 ### English and Arabic tables
-- **What:** `text_en` and `text_ar` hold every piece of text in each language, one row per piece, with a full snapshot per run. Each row states where its text comes from: as written, the bank's own version, or translated.
+- **What:** `text_en` and `text_ar` hold every piece of text in each language, one row per piece, with a snapshot per run of everything that run saw. Excel shows the latest snapshot, and the database keeps them all. Each row states where its text comes from: as written, the bank's own version, or translated.
 - **Why Haiku:** local translation is weak on Gulf Arabic and banking terms. A glossary fixes known terms, and a hard rule rejects a translation that drops text or stays in the wrong language.
 - **Why snapshots:** the numbers beside each text are as they stood at that run, so history is preserved.
 - **Purpose:** one searchable text base in both languages.
@@ -81,6 +118,7 @@ Usable data on what five UAE banks publish on Instagram and what customers say a
 - **What:** every text row carries its link, numbers at that run and its stored image, video or screenshot. Excel shows these as plain columns and click-through links.
 - **Why:** a reader must be able to go from any sentence to its source in one click.
 - **Purpose:** every finding can be traced to its evidence.
+- **Proven by:** a check on 2026-11-04 of the metadata of every text row: no problems, and all 1,411 files named exist.
 
 ## Trust and control
 
@@ -107,6 +145,7 @@ Usable data on what five UAE banks publish on Instagram and what customers say a
 - **What:** after every run, `pipeline/integrity.py` confirms no key is stored twice and no row has lost its parent.
 - **Why:** a problem should surface in the run where it appears.
 - **Purpose:** the team finds out from the system, not from a wrong report.
+- **Proven by:** `test_offline.py`, which plants a loose row and expects it reported; clean across all 14 tables on 2026-11-04.
 
 ### Intel and reports by rules
 - **What:** campaign type, products, offers, calls to action, segments and comment insights by keyword rules in `2- label_rules.yaml`, plus a report per bank and a cross-bank overview.
@@ -135,3 +174,4 @@ Usable data on what five UAE banks publish on Instagram and what customers say a
 - **What:** `8- data/instagram_data.xlsx`, rewritten at the end of every run, with ten sheets.
 - **Why:** readers shouldn't need the database to use the data.
 - **Purpose:** everything in one click.
+- **Proven by:** when the export was split into one function per sheet, every cell was compared before and after. Only one intended line of the guide differed.

@@ -24,7 +24,8 @@
 #
 # Usage (from the repo folder):
 #   python "instagram/6- analysis/3- code/2- text_tables.py"                   # the latest collection run
-#   python "instagram/6- analysis/3- code/2- text_tables.py" --since <UTC>     # pieces collected since then
+#   python "instagram/6- analysis/3- code/2- text_tables.py" --since <UTC>     # pieces collected since then; the snapshot is labelled with this time,
+#                                                                              # and Excel shows the newest label
 #   python "instagram/6- analysis/3- code/2- text_tables.py" --review          # translation review sheet
 # =========================================================
 import argparse
