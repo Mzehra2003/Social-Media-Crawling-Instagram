@@ -155,7 +155,8 @@ other_country: [egypt, pakistan, cairo, karachi, mashreq india, mashreq oman, fa
 # =========================================================
 # Kept when a comment tags or names the bank, replies in such a thread, or is a
 # real comment on a post about only that bank. A real comment has at least 2
-# words or asks something, and isn't one of these.
+# words or asks something, and isn't one of these. Haiku then checks each one in
+# the analysis, and only those it keeps are shown (mention_comments.relevant).
 # =========================================================
 comment_noise:
   # adverts and bots

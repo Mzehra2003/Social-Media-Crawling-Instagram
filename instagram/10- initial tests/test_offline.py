@@ -529,6 +529,15 @@ check("comments on posts by others: one row per comment and bank, seen again is 
       and store_mc.save_mention_comments("MC", {"adcb": [row], "fab": [row]}) == 0
       and store_mc.db.execute("SELECT COUNT(*) FROM mention_comments").fetchone()[0] == 2)
 check("…and the post isn't due again", store_mc.mentions_needing_comments({"adcb", "fab"}) == [])
+check("comments wait for Haiku's check; the bank's own reply doesn't need one",
+      len(store_mc.comments_to_check()) == 2 and store_mc.save_mention_comments(
+          "MC", {"adcb": [dict(row, comment_id="c2", is_bank=True, kept_because="bank's own")]}) == 1
+      and len(store_mc.comments_to_check()) == 2)
+store_mc.save_comment_relevance(store_mc.comments_to_check()[0], False, "A prayer.")
+store_mc.save_mention_comments("MC", {"adcb": [row], "fab": [row]})
+check("…a checked comment seen again isn't asked about again, and keeps its answer",
+      len(store_mc.comments_to_check()) == 1
+      and store_mc.db.execute("SELECT COUNT(*) FROM mention_comments WHERE relevant = 0").fetchone()[0] == 1)
 store_mc.db.execute("UPDATE mentions SET relevance_checked_at_utc = NULL")
 checking = [m for m in store_mc.mentions_to_check() if m["bank_id"] == "adcb"][0]
 store_mc.save_relevance(checking, False, "Only an address.")

@@ -270,6 +270,9 @@ class FakeHaiku:
     def is_about(self, bank, caption):
         return True, "About the bank."
 
+    def comment_counts(self, bank, caption, comment):
+        return "prayer" not in comment, "Checked."
+
     translations = descriptions = 0
     calls = []
 
@@ -461,6 +464,10 @@ check("relevance: Haiku's answer read, personal numbers masked before sending an
       haiku.is_about("ADCB", "Flat near ADCB, call 050 123 4567") == (False, "Only an address.")
       and "050 123 4567" not in str(haiku.client.requests[0]) and haiku.calls[0]["purpose"] == "relevance"
       and "050 123 4567" not in haiku.calls[0]["input"])
+haiku = real_haiku([FakeReply(json.dumps({"about_the_bank": True, "why": "A complaint."}))])
+check("comment check: the question reaches Haiku with the post for context, number masked",
+      haiku.comment_counts("ADCB", "ADCB card post", "They kept my 050 123 4567") == (True, "A complaint.")
+      and "ADCB card post" in haiku.calls[0]["input"] and "050 123 4567" not in haiku.calls[0]["input"])
 haiku = real_haiku([FakeReply("not json")])
 check("relevance: an unusable answer leaves the post to be checked next run", haiku.is_about("ADCB", "ADCB card") is None)
 haiku = real_haiku([FakeReply("A card ad. Text on screen: 050 123 4567")])

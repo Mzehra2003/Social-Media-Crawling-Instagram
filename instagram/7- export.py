@@ -8,7 +8,7 @@
 #                        products, offer, CTA, segment, end date) and comment insights (analysis)
 #   Stories            — one row per story, with the text read inside it
 #   Comments           — every collected comment (username, text, likes, reply, bank's own)
-#   Comments on others' posts — comments that pass the noise rules, with why each was kept
+#   Comments on others' posts — comments that pass the noise rules and Haiku's check, with why each was kept
 #   Engagement history — every reading of each post's numbers (how they grew over time)
 #   Posts by others    — posts by other users about a bank (noise filtered out when collected)
 #   Text (English) /   — every piece of text from the latest run (captions, text in images,
@@ -344,7 +344,7 @@ def others_comments_sheet(ws, d):
     for c in db.execute(
         """SELECT c.*, m.author FROM mention_comments c
            JOIN mentions m ON m.shortcode = c.shortcode AND m.bank_id = c.bank_id
-           WHERE c.created_at_utc >= ? ORDER BY c.created_at_utc DESC""",
+           WHERE c.relevant = 1 AND c.created_at_utc >= ? ORDER BY c.created_at_utc DESC""",
         (since,),
     ):
         url = config.POST_URL.format(c["shortcode"])

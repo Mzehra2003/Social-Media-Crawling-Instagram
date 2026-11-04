@@ -120,6 +120,9 @@ CREATE TABLE IF NOT EXISTS mention_comments (
     kept_because      TEXT,               -- names the bank / reply in a kept thread /
                                           -- on a post about this bank / bank's own
     collected_at_utc  TEXT,
+    relevant          INTEGER,            -- Haiku's check: 1 = says something about the bank or
+                                          -- banking, 0 = not (shown nowhere), empty = not checked yet
+    relevance_why     TEXT,
     PRIMARY KEY (comment_id, bank_id)
 );
 
@@ -365,6 +368,8 @@ class Store:
             ("mentions", "comments_checked_at_utc", "TEXT"),
             ("mentions", "comments_attempts", "INTEGER"),
             ("mention_insights", "post_type", "TEXT"),
+            ("mention_comments", "relevant", "INTEGER"),
+            ("mention_comments", "relevance_why", "TEXT"),
         ):
             if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -583,14 +588,14 @@ class Store:
 
                     self.db.execute(
                         """INSERT INTO mention_comments (comment_id, shortcode, bank_id, parent_id, username, text,
-                               created_at_utc, likes, replies, is_bank, kept_because, collected_at_utc)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               created_at_utc, likes, replies, is_bank, kept_because, collected_at_utc, relevant)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                            ON CONFLICT (comment_id, bank_id) DO UPDATE SET
                                likes = excluded.likes, replies = excluded.replies,
                                collected_at_utc = excluded.collected_at_utc""",
                         (c["comment_id"], shortcode, bank_id, c.get("parent_id"), c.get("username"), c.get("text"),
                          c.get("created_at_utc"), c.get("likes"), c.get("replies"), int(bool(c.get("is_bank"))),
-                         c["kept_because"], now),
+                         c["kept_because"], now, 1 if c.get("is_bank") else None),
                     )
 
             self.db.execute("UPDATE mentions SET comments_checked_at_utc = ?, comments_attempts = 0 WHERE shortcode = ?",
@@ -689,6 +694,19 @@ class Store:
 
         for table in ("mentions", "mention_comments", "mention_insights"):
             self.db.execute(f"DELETE FROM {table} WHERE shortcode = ? AND bank_id = ?", key)
+
+    def comments_to_check(self):
+        """Comments on posts by others that Haiku hasn't checked yet, with the post's caption."""
+
+        return [dict(r) for r in self.db.execute(
+            """SELECT c.*, m.caption FROM mention_comments c
+               JOIN mentions m ON m.shortcode = c.shortcode AND m.bank_id = c.bank_id
+               WHERE c.relevant IS NULL""")]
+
+    def save_comment_relevance(self, comment, relevant, why):
+
+        self.db.execute("UPDATE mention_comments SET relevant = ?, relevance_why = ? WHERE comment_id = ? AND bank_id = ?",
+                        (int(relevant), why, comment["comment_id"], comment["bank_id"]))
 
     def posts_needing_comments(self, bank_ids):
         """
