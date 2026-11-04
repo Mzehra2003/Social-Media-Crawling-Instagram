@@ -15,8 +15,8 @@ A working prototype that tracks what competitor banks publish on Instagram, how 
 |---|---|
 | **Content** | Posts, reels, carousels and stories, with their images and videos |
 | **Engagement** | Likes, comments, views and reposts, re-read every run, so trends over time are visible |
-| **Customer voice** | Comment text, the questions customers ask, and how often the bank answers |
-| **Posts by others** | What other users post about each bank, with noise (unrelated hashtags, people named "Adib") filtered out before it's stored |
+| **Customer voice** | Comment text, the questions customers ask, and how often the bank answers, on the banks' posts and on posts by others |
+| **Posts by others** | What other users post about each bank, found by hashtag, by the bank's name in English and Arabic, and by tags, with noise filtered out by fixed rules and a relevance check |
 | **Text in two languages** | Every piece of text in an English table and an Arabic table: captions, text inside images, video scenes, what is said in videos, comments. A full snapshot every run. |
 | **Intel** | Campaign type, products, offers, calls to action and customer segments per post, plus a report per bank and a cross-bank overview |
 
@@ -35,7 +35,7 @@ One command runs the whole thing, from the repo root:
 python "instagram/3- main.py"
 ```
 
-Almost everything runs **locally, on this computer**. The one exception is translation between Arabic and English (and describing video scenes), done by **Claude Haiku** through Anthropic's API. This is a first attempt, and a review sheet lets an Arabic speaker judge whether it's good enough.
+Almost everything runs **locally, on this computer**. The one exception is **Claude Haiku**, through Anthropic's API: translation between Arabic and English, describing video scenes, and checking that posts and comments by others are really about the bank. This is a first attempt, and a review sheet lets an Arabic speaker judge whether it's good enough.
 
 ## Current Status
 
@@ -45,9 +45,10 @@ Almost everything runs **locally, on this computer**. The one exception is trans
 | Analysis | ✅ Text in images, videos broken into scenes + speech-to-text, English + Arabic text tables, intel per post, comment insights, posts by others, per-bank reports |
 | Privacy | ✅ Personal numbers (IBANs, Emirates IDs, phone, card, account) masked before anything is stored in the text tables or sent to the LLM |
 | LLM tracking | ✅ Every call logged with a unique ID, input, output, model and cost |
-| Quality | ✅ Checked on every run against hand-checked examples (41/41); every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
+| Noise control | ✅ Fixed rules while collecting, then a relevance check by Haiku on posts and comments by others; hand-checked samples recorded in [Features](instagram/9-%20docs/7-%20FEATURES.md) |
+| Quality | ✅ Checked on every run against hand-checked examples; every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
 | Data | 465 posts, 72 stories, 852 media files, 637 comments, 562 posts by others, and 2,228 pieces of text in each of the English and Arabic tables for the latest run. Kept locally, never in the repo. |
-| Running | One command, `python "instagram/3- main.py"`; `--schedule` makes it run by itself every day on any machine (one run at a time, a backup after each run, alerts to the team) |
+| Running | One command, `python "instagram/3- main.py"`; `--schedule` makes it run by itself every day on any machine, trying every hour until that day's run has finished (one run at a time, a backup after each run, alerts to the team); `--status` shows how it stands |
 
 ## Getting started
 
@@ -57,12 +58,13 @@ Setup takes about an hour, once: install, fill in the keys, log in to the browse
 
 Read in this order:
 1. **[instagram/0- README.md](instagram/0-%20README.md)**: what the crawler does, how it's organised, the database
-2. **[Project history](instagram/9-%20docs/3-%20PROJECT_HISTORY.md)**: what was built, when, and why
-3. **[Runbook](instagram/9-%20docs/1-%20RUNBOOK.md)**: running it day to day and reading its output
-4. **[Analysis](instagram/6-%20analysis/1-%20README.md)**: how raw data becomes structured text, intel and reports
-5. **[Deduplication](instagram/9-%20docs/5-%20DEDUPLICATION.md)**: how everything is stored exactly once, and checked on every run
-6. **[Known limitations](instagram/9-%20docs/2-%20KNOWN_LIMITATIONS.md)**: what each part can and can't do
-7. **[Production roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)**: what's needed to go to production
+2. **[Features](instagram/9-%20docs/7-%20FEATURES.md)**: what each feature does, why it's built that way, its purpose, and how it's proven
+3. **[Project history](instagram/9-%20docs/3-%20PROJECT_HISTORY.md)**: what was built, when, and why
+4. **[Runbook](instagram/9-%20docs/1-%20RUNBOOK.md)**: running it day to day and reading its output
+5. **[Analysis](instagram/6-%20analysis/1-%20README.md)**: how raw data becomes structured text, intel and reports
+6. **[Deduplication](instagram/9-%20docs/5-%20DEDUPLICATION.md)**: how everything is stored exactly once, and checked on every run
+7. **[Known limitations](instagram/9-%20docs/2-%20KNOWN_LIMITATIONS.md)**: what each part can and can't do
+8. **[Production roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)**: what's needed to go to production
 
 ## Kept out of the repository
 

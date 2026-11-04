@@ -107,7 +107,8 @@ instagram/
 │   ├── 3- PROJECT_HISTORY.md           ← what was built, when, and why (decisions)
 │   ├── 4- PRODUCTION_ROADMAP.md        ← what's needed for production, in order
 │   ├── 5- DEDUPLICATION.md             ← how everything is stored exactly once, and checked every run
-│   └── 6- ORIGINAL_DESIGN_PLAN.md      ← the original plan (historical)
+│   ├── 6- ORIGINAL_DESIGN_PLAN.md      ← the original plan (historical)
+│   └── 7- FEATURES.md                  ← what each feature does, why, its purpose, how it's proven
 │
 ├── 10- initial tests/                  ← automatic checks; run after changing code or rules
 │   ├── test_offline.py                 ← browser code and database
@@ -119,9 +120,9 @@ instagram/
 │   ├── store.py                        ← saves everything into the database, each record once
 │   ├── integrity.py                    ← data check after every run: no duplicates, no loose rows
 │   ├── privacy.py                      ← masks personal numbers before text is stored or sent to the LLM
-│   ├── unattended.py                   ← the daily run: registering it, one run at a time, backups, old logs, alerts
+│   ├── unattended.py                   ← the daily run: registering it, retrying until done, one run at a time, backups, alerts
 │   ├── media.py                        ← downloads images and videos
-│   ├── mention_filter.py               ← noise rules for posts by others (used while collecting)
+│   ├── mention_filter.py               ← noise rules for posts and comments by others (used while collecting)
 │   ├── textnorm.py                     ← one text normalisation for all matching (Arabic, fancy letters)
 │   └── logs.py                         ← one logging setup for every script
 └── requirements.txt                    ← Python packages to install
@@ -156,9 +157,9 @@ Everything is stored in one SQLite file, `8- data/intel.db`.
 | `comment_insights` | post with collected comments (analysis) | `topics` (products customers bring up), `questions`, `bank_replies`, `questions_answered`, `examples` |
 | `media_text` | image or video read by the analysis | `shortcode`, `position`, `text` (lines read with confidence), `lines_json` (every line read, with confidence), `scenes_json` (videos: each scene's time, screenshot, text, description), `speech`, `speech_language`, `status` (ok / failed / unreadable) + `notes`, `frames_read` |
 | `text_en` / `text_ar` | piece of text per run (caption, image text, video scene, video speech, comment, post by others, comment on a post by others), in English / in Arabic | `run_id`, `post_id`, `bank_id`, `source`, `item_ref`, `author`, `is_bank`, `text_eng` / `text_ar`, `masked_items`, `original_language`, `text_origin` (original / bank's own version / translated), `translation_model`, `posted_at_utc`, `collected_at_utc`, `metadata` (JSON snapshot: link, likes, comments, views, reposts, the post's stored image/video files…), `source_hash`. Readable in Excel: sheets **Text (English)** / **Text (Arabic)** |
-| `mentions` | post by another user about a bank (noise filtered out when collected; each one confirmed by Haiku) | `shortcode`, `bank_id`, `author`, `found_via` (`search`/`tagged`), `matched_on` (`name`/`tag`), `posted_at_utc`, `caption`, `likes`, `comments` |
+| `mentions` | post by another user about a bank (noise filtered out when collected; shown once Haiku confirms it) | `shortcode`, `bank_id`, `author`, `found_via` (`search`/`tagged`), `matched_on` (`name`/`tag`), `posted_at_utc`, `caption`, `likes`, `comments` |
 | `mentions_not_about` | post that names a bank only in passing, with Haiku's reason; never saved in `mentions` again | `shortcode`, `bank_id`, `author`, `caption`, `why` |
-| `mention_comments` | comment on a post by others, per bank, when it passes the noise rules. In Excel: **Comments on others' posts** | `comment_id`, `shortcode`, `bank_id`, `parent_id`, `username`, `text`, `likes`, `is_bank`, `kept_because` |
+| `mention_comments` | comment on a post by others, per bank, when it passes the noise rules. Shown when Haiku keeps it (`relevant` = 1). In Excel: **Comments on others' posts** | `comment_id`, `shortcode`, `bank_id`, `parent_id`, `username`, `text`, `likes`, `is_bank`, `kept_because`, `relevant`, `relevance_why` |
 | `mention_insights` | post by others (analysis) | `products`, `offers`, `segments`, `key_message`, `post_type` (customer / employee / offer / news / partner or event / other) |
 | `llm_calls` | call to the LLM | `call_id` (unique), `run_id`, `called_at_utc`, `purpose`, `model`, `input`, `output`, `input_tokens`, `output_tokens`, `cost_usd`, `status`. In Excel: sheet **LLM calls** |
 | `runs` | collection attempt | `bank_id`, `collector` (`api`/`browser`), `task` (`profile`/`stories`/`post`/`comments`/`mentions`), `items_found`, `ok`, `error` |

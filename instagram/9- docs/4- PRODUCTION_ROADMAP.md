@@ -5,7 +5,8 @@ The prototype is complete: one command (`python "instagram/3- main.py"`) runs th
 **Already in place, in the code:**
 - every record stored exactly once, with a data check after every run ([5- DEDUPLICATION.md](5-%20DEDUPLICATION.md));
 - hard rules, so no file, Meta error or translation can stop a run or store wrong data;
-- **the daily run, registered with one command** (`--schedule`), with one run at a time (a run lock);
+- **the daily run, registered with one command** (`--schedule`), trying every hour until that day's run has finished, with one run at a time, and `--status` to check it;
+- **noise control** on posts and comments by others: fixed rules, then a relevance check by Haiku;
 - **personal numbers masked** before text is stored in the text tables or sent to the LLM, and **every LLM call logged** with a unique ID, input, output, model and cost;
 - a **database backup after every run** (the newest 14 kept, in `8- data/backups/`) and **logs older than 90 days removed**;
 - an **alert to the team** when a run needs attention, sent as soon as a webhook address is set (2.3);

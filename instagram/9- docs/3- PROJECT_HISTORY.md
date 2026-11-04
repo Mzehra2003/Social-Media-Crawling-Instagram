@@ -93,12 +93,13 @@ An audit of the database showed that most tables were already protected by uniqu
 
 ### 2026-11-04 — Customer voices beyond the banks' own posts; no gaps in data or in days
 - **Searches by bank name**, in English and Arabic, alongside hashtags. The first test found 310 posts about the banks that hashtag search had not reached.
-- **Noise in two steps:** fixed rules while collecting, then Haiku confirming each post is about the bank. Posts by others went from 562 to 435 despite the wider search, with the reason recorded for each one set aside.
+- **Noise in two steps:** fixed rules while collecting, then Haiku confirming each post and comment is about the bank. Posts by others went from 562 to 435 despite the wider search, with the reason recorded for each one set aside.
 - **Comments on posts by others**, with a recorded reason per comment. Comments missed since the first run are collected, and failed visits are retried.
 - **Gaps between runs filled:** images and videos are read back to the first run and the 14 days of history it collected, newest first, with a time limit per run. Picture and video details (people tagged, place, music, length, size) are stored.
 - **Daily time on a laptop:** speech is no longer read on stories, and media reading stops after 2 hours per run; the rest carries over.
 - **Instagram's comment format** changed on 2026-11-04; the collector reads the old and the new name.
 - **Daily run:** tried every hour until that day's run has finished; a run that dies releases its lock at once; the machine stays awake during a run; the team is told about a gap. Tested end to end with Windows Task Scheduler against a run in progress.
+- **Code and docs:** the Excel export split into one function per sheet (every cell compared before and after), and [7- FEATURES.md](7-%20FEATURES.md) added: what each feature does, why, its purpose and how it's proven.
 
 ---
 
@@ -121,5 +122,7 @@ An audit of the database showed that most tables were already protected by uniqu
 | **Hard rules for every media file** | Whatever Instagram sends (no sound, broken file, music only), each item ends with a recorded outcome and reason; the run never crashes and nothing waits for someone to notice | Fixing each problem after it appears |
 | **Quality checks inside the system** | Mistakes are caught automatically (reference examples, keyword check), not by someone spotting them | Manual review |
 | **One command per run, scheduled by the operating system** | Twice-daily runs need no extra program: a run lock makes the one command safe to start on a schedule (Windows Task Scheduler or cron), set up on the production machine. | A custom scheduler program |
+| **Noise: rules first, then Haiku** | Rules are instant and explainable but can only match words. Haiku judges meaning for what rules can't, and each decision is logged with its reason. | Rules alone (a quarter of name-search results named a bank only in passing); Haiku alone (more calls, nothing filtered without it) |
+| **Hourly retry for the daily run** | One start a day loses that day to any restart or crash. Trying every hour until the day's run has finished costs an hour at most, and does nothing once it's done. | A single daily start; keeping a machine on permanently |
 | **Filter noise at collection; label after** | Noise never enters the database. Labels stay in the analysis, so a keyword fix re-labels every past post without re-crawling, and a labelling problem can never break collection. | Keeping every candidate and filtering later (stores noise) |
 | **SQLite; bank list as data** | Zero setup and plain SQL (easy move to Postgres); adding a bank = adding an entry | Postgres from day one; banks in code |
