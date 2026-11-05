@@ -28,7 +28,7 @@ Identifiers used: the post **shortcode** (`story_<id>` for stories), the **comme
 
 Two tables keep one row per **run** on purpose, because their purpose is history:
 - **`engagement`:** a post's likes, comments, views and reposts are read again every run, so their development over time is visible. Within one run, a collector keeps only its latest reading of a post.
-- **`text_en` / `text_ar`:** every run is a complete snapshot of the text and its numbers at that moment. An unchanged text is not translated again; its earlier translation is reused.
+- **`text_en` / `text_ar`:** each run stores a snapshot of the text it saw and its numbers at that moment. An unchanged text is not translated again; its earlier translation is reused.
 
 ## Writes are atomic
 
@@ -48,7 +48,7 @@ A post is a repost when **the same bank** posts **the same caption** with **the 
 - **Picture:** each image, and each video's frame at one second, gets a 64-bit fingerprint (`media.picture_hash`). Two pictures match when at most 6 of the 64 bits differ, which allows for resizing and re-compression.
 - **Stories:** a story has no caption to compare, so the text read in its picture takes the caption's place. Picture alone isn't enough, because different videos can open on the same frame.
 
-Caption alone is not enough. ADIB's weekly Friday greeting reuses the same caption with a new picture each week; those are different posts and stay separate. On 2026-11-05, 7 were linked, among them an Emirates NBD "Sustainable Deposit" reel published twice and 4 repeated stories.
+Caption alone is not enough. ADIB's weekly Friday greeting reuses the same caption with a new picture each week; those are different posts and stay separate. On a copy of the data of 2026-11-05, 7 were linked, among them an Emirates NBD "Sustainable Deposit" reel published twice and 4 repeated stories.
 
 ## A bank's own post found again as a "post by others"
 

@@ -111,6 +111,7 @@ An audit of the database showed that most tables were already protected by uniqu
 - **Run summary:** now records the runtime of each stage and what repeats in the content.
 - **Raw responses** are stored compressed, with every byte kept.
 - **One standard for every run:** a review of every module, by how each can fail. Every stage's result is now recorded, a stage gets one more try, and a day is finished only when posts and stories have arrived. Each run audits its own results. Failures that had been possible but unreported now have one defined response: see [Features](7-%20FEATURES.md#one-standard-for-every-run).
+- **Handover:** [8- HANDOVER.md](8-%20HANDOVER.md), what a team needs to know when moving the crawler to its own machines.
 
 ---
 

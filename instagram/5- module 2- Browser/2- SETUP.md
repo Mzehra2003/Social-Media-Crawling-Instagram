@@ -9,6 +9,7 @@ How to set up the logged-in browser that collects **stories**, **videos the API 
 ## Step 1 — A dedicated Instagram account
 - Use an account **only** for the crawler: never a personal or company brand account.
 - Keep it **out of anyone's Meta Accounts Center** and don't link it to Facebook.
+- Keep its language set to **English**: some page text is read in English.
 - Production: a different account from Module 1's. See [KNOWN_LIMITATIONS.md § 8](../9-%20docs/2-%20KNOWN_LIMITATIONS.md#8-prototype-setup).
 - Before the first crawl, use it normally for a day or two (profile picture, bio, follow a few pages). Brand-new empty accounts get challenged most.
 
@@ -38,7 +39,7 @@ python "instagram/5- module 2- Browser/3- code/ig_browser.py" --stories adcb
 A Chrome window opens. **Don't click inside it while it runs.** Expected: `adcb/profile: N items`, then `adcb/stories: N items` or `no active stories`.
 
 ## Step 5 — Normal use
-You don't normally run Module 2 on its own. `python "instagram/3- main.py"` runs Module 1 first, then Module 2 for whatever is missing. See [RUNBOOK.md](../9-%20docs/1-%20RUNBOOK.md).
+You don't normally run Module 2 on its own. `python "instagram/3- main.py"` runs Module 1 and Module 2 together. See [RUNBOOK.md](../9-%20docs/1-%20RUNBOOK.md).
 
 ---
 

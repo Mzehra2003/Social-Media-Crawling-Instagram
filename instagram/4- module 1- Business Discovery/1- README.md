@@ -11,7 +11,7 @@
 ## What it is
 **Business Discovery** is a feature of Meta's **Instagram Graph API**. One Instagram **Business** account (ours) can look up the public posts of **other** Business/Creator accounts (the banks) by username.
 
-- **Official:** allowed by Instagram's terms, with no risk of the account being blocked.
+- **Official:** allowed by Meta's terms. Meta can still ask the account holder to confirm their identity ([limitations § 3](../9-%20docs/2-%20KNOWN_LIMITATIONS.md#3-browser-risks)).
 - **Stable:** unaffected when Instagram redesigns its website.
 - **Efficient:** one request returns up to 25 posts. A run for 5 banks takes about 9 requests.
 
@@ -44,7 +44,7 @@ Stories, **comment text**, **reposts**, video files Meta withholds (licensed mus
 3. Saves each post (API values take priority over browser values), records an engagement reading, and downloads the media.
 4. Videos without a file are marked `missing`. The browser fetches them in the same run.
 
-If a bank fails, Meta's rate limit is hit, or the token expires, the affected banks are covered by Module 2 in the same run. What each message means: [../9- docs/1- RUNBOOK.md → Reading the output](../9-%20docs/1-%20RUNBOOK.md#reading-the-output).
+A dropped connection or a temporary error from Meta gets up to 3 tries. If a bank still fails, Meta's rate limit is hit, or the token expires, the affected banks are covered by Module 2 in the same run. What each message means: [../9- docs/1- RUNBOOK.md → Reading the output](../9-%20docs/1-%20RUNBOOK.md#reading-the-output).
 
 ## Files and settings
 | | |

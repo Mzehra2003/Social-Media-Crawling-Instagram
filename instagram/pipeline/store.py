@@ -253,7 +253,7 @@ CREATE INDEX IF NOT EXISTS idx_runs_lookup ON runs (bank_id, collector, task, st
 # ANALYSIS — every piece of text, in English (text_en) and in Arabic (text_ar): captions, text in
 # images, video scenes, video speech, comments, posts by others. The two tables have the same rows
 # and columns except the text column (text_eng / text_ar). One row per piece per run, so each run
-# is a full snapshot.
+# is a snapshot of what it saw.
 TEXT_TABLE = """
 CREATE TABLE IF NOT EXISTS {table} (
     run_id            TEXT NOT NULL,      -- when the run started (UTC): one snapshot per run

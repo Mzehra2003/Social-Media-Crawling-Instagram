@@ -8,7 +8,7 @@ Collects what competitor banks publish on Instagram, and how people respond, int
 
 The analysis then makes it usable: text read from images, videos broken into scenes and speech, **every piece of text in English and Arabic**, and the offers, products and campaigns in each post, summed up in a report per bank.
 
-**Status:** ✅ working prototype, tested live on 5 UAE banks. Everything runs from one command and is quality-checked every run. All of it runs locally except translation and video scene descriptions (Claude Haiku, through Anthropic's API).
+**Status:** ✅ working prototype, tested live on 5 UAE banks. Everything runs from one command and is quality-checked every run. All of it runs locally except translation, video scene descriptions and the relevance check (Claude Haiku, through Anthropic's API).
 
 ---
 
@@ -46,13 +46,13 @@ Why two collectors? See **[9- docs/2- KNOWN_LIMITATIONS.md](9-%20docs/2-%20KNOWN
 | 1 | Install: `pip install -r instagram/requirements.txt` then `playwright install chromium` | — |
 | 2 | Check the banks in `1- collection_rules.yaml` | [below](#the-two-rule-files) |
 | 3 | Set up Module 1 (Meta app + token) → fill `instagram/.env` | **[4- module 1- Business Discovery/2- SETUP.md](4-%20module%201-%20Business%20Discovery/2-%20SETUP.md)** |
-| 4 | Set up Module 2 (bot account + one-time login) | **[5- module 2- Browser/2- SETUP.md](5-%20module%202-%20Browser/2-%20SETUP.md)** |
+| 4 | Set up Module 2 (dedicated account + one-time login) | **[5- module 2- Browser/2- SETUP.md](5-%20module%202-%20Browser/2-%20SETUP.md)** |
 | 5 | For analysis: one-time model download + Anthropic API key (translation). Keys go in `instagram/.env`: copy `.env.example`. | **[6- analysis/2- SETUP.md](6-%20analysis/2-%20SETUP.md)** |
-| 6 | Run everything once to check: `python "instagram/3- main.py"` | **[9- docs/1- RUNBOOK.md](9-%20docs/1-%20RUNBOOK.md)** |
+| 6 | Run everything once, then check its results: `python "instagram/3- main.py"`, then `--audit` | **[9- docs/1- RUNBOOK.md](9-%20docs/1-%20RUNBOOK.md)** |
 | 7 | **Make it run by itself every day:** `python "instagram/3- main.py" --schedule` (it checks the machine is ready first) | **[9- docs/1- RUNBOOK.md](9-%20docs/1-%20RUNBOOK.md#the-daily-run)** |
 | 8 | Open the data: `8- data/instagram_data.xlsx`, rewritten at the end of every run | **[9- docs/1- RUNBOOK.md](9-%20docs/1-%20RUNBOOK.md)** |
 
-Commands are run from the **repo root**. Module 1 is optional: without a token, `3- main.py` skips it and the browser collects everything.
+Commands are run from the **repo root**. Module 1 is optional: without a token, `3- main.py` skips it and the browser collects everything except views. **Setting it up on a new machine? Read [9- docs/8- HANDOVER.md](9-%20docs/8-%20HANDOVER.md) first.**
 
 ---
 
@@ -74,7 +74,7 @@ instagram/
 │
 ├── 5- module 2- Browser/               ← collector 2: logged-in Chrome
 │   ├── 1- README.md                    ← what it is, what it fetches, the noise rules
-│   ├── 2- SETUP.md                     ← how to set it up: bot account, one-time login
+│   ├── 2- SETUP.md                     ← how to set it up: dedicated account, one-time login
 │   ├── 3- code/
 │   │   ├── ig_browser.py               ← the collector (run by 3- main.py)
 │   │   └── save_session.py             ← one-time manual login
@@ -99,7 +99,7 @@ instagram/
 │   ├── reviews/                        ← translation review sheets (for an Arabic speaker)
 │   ├── media/<bank>/<shortcode>/       ← downloaded images and videos (+ scenes/: video screenshots)
 │   ├── raw/                            ← exactly what Instagram sent (browser), compressed
-│   └── logs/                           ← run logs + screenshots of failures
+│   └── logs/                           ← run logs, run summaries, crash logs + screenshots of failures
 │
 ├── 9- docs/                            ← background guides
 │   ├── 1- RUNBOOK.md                   ← daily running, outputs, troubleshooting
@@ -108,7 +108,8 @@ instagram/
 │   ├── 4- PRODUCTION_ROADMAP.md        ← what's needed for production, in order
 │   ├── 5- DEDUPLICATION.md             ← how everything is stored exactly once, and checked every run
 │   ├── 6- ORIGINAL_DESIGN_PLAN.md      ← the original plan (historical)
-│   └── 7- FEATURES.md                  ← what each feature does, why, its purpose, how it's proven
+│   ├── 7- FEATURES.md                  ← what each feature does, why, its purpose, how it's proven
+│   └── 8- HANDOVER.md                  ← what to know when moving it to your own machines
 │
 ├── 10- initial tests/                  ← automatic checks; run after changing code or rules
 │   ├── test_offline.py                 ← browser code and database
@@ -163,7 +164,7 @@ Everything is stored in one SQLite file, `8- data/intel.db`.
 | `mention_comments` | comment on a post by others, per bank, when it passes the noise rules. Shown when Haiku keeps it (`relevant` = 1). In Excel: **Comments on others' posts** | `comment_id`, `shortcode`, `bank_id`, `parent_id`, `username`, `text`, `likes`, `is_bank`, `kept_because`, `relevant`, `relevance_why` |
 | `mention_insights` | post by others (analysis) | `products`, `offers`, `segments`, `key_message`, `post_type` (customer / employee / offer / news / partner or event / other) |
 | `llm_calls` | call to the LLM | `call_id` (unique), `run_id`, `called_at_utc`, `purpose`, `model`, `input`, `output`, `input_tokens`, `output_tokens`, `cost_usd`, `status`. In Excel: sheet **LLM calls** |
-| `runs` | collection attempt | `bank_id`, `collector` (`api`/`browser`), `task` (`profile`/`stories`/`post`/`comments`/`mentions`), `items_found`, `ok`, `error` |
+| `runs` | collection attempt | `bank_id`, `collector` (`api`/`browser`), `task` (`profile`/`stories`/`post`/`comments`/`mentions`/`mention_comments`), `items_found`, `ok`, `error` |
 
 All times are stored in **UTC**. The Excel export shows UAE time.
 

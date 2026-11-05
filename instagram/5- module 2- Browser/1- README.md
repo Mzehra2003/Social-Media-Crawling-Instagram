@@ -10,7 +10,7 @@
 
 **Status:** ✅ working, tested live on 5 UAE banks (2026-10-27). Without an API token, it collects everything on its own.
 
-> 👉 **How to set it up: [2- SETUP.md](2-%20SETUP.md)** (in this folder). It covers the bot account, install, and one-time login.
+> 👉 **How to set it up: [2- SETUP.md](2-%20SETUP.md)** (in this folder). It covers the dedicated account, install, and one-time login.
 
 ---
 
@@ -59,9 +59,9 @@ Posts by the bank's own accounts (`own_accounts`, e.g. its country accounts) nev
 1. **Login check.** If logged out, it stops with exit code 2 and never tries to get past a login check.
 2. **Stories** for every bank (they expire after 24h). It clicks "View story" by itself. "No active stories" is normal.
 3. **Profiles** of every bank: covers the last 14 days for **reposts** and, if the API failed, the posts themselves.
-4. **Missing videos:** opens each post whose video file is missing and downloads it.
+4. **Missing videos:** opens each post under 14 days old whose video file is missing and downloads it.
 5. **Posts by others** (every 12 hours): one search per bank, in turn (hashtag, English name, Arabic name), and its Tagged tab.
-6. **Comments:** opens each post that's due, loads more comments, and opens reply threads, busiest first. 15 of the 50 visits are reserved for posts by others that Haiku has confirmed.
+6. **Comments:** opens each post that's due, loads more comments, and opens reply threads, busiest first. 15 of the 50 visits are reserved for posts by others that Haiku has confirmed. A post Instagram no longer shows is recorded and not visited again.
 
 When both modules finish, `3- main.py` runs a short **after-API pass** (`--after-api`) only if something is left that could only be known once the API finished: withheld videos, or a bank the API just failed on.
 

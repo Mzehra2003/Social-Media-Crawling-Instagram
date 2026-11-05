@@ -16,7 +16,7 @@
 #                       (local — skipped if EasyOCR isn't installed)
 #   2- text_tables.py   every piece of text from this run in English (text_en) and
 #                       Arabic (text_ar), with a snapshot of its numbers. Claude Haiku
-#                       translates and describes video scenes (skipped without
+#                       translates, describes video scenes and checks relevance (skipped without
 #                       ANTHROPIC_API_KEY; the original text is still saved)
 #   3- extract_intel.py intel per post/story (campaign type, product, offer, CTA,
 #                       segment…), the same for posts by others, and comment insights —

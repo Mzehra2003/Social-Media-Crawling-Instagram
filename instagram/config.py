@@ -147,7 +147,7 @@ IG_ACCESS_TOKEN = os.getenv("IG_ACCESS_TOKEN")
 
 IG_BUSINESS_ID = os.getenv("IG_BUSINESS_ID")
 
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")   # Haiku: translation + video scene descriptions
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")   # Haiku: translation, video scene descriptions, relevance check
 
 HEARTBEAT_URL = os.getenv("HEARTBEAT_URL")                  # optional: called after every complete run
 
@@ -257,7 +257,7 @@ REPORTS_DIR = os.path.join(DATA_DIR, "reports")   # 8- data/reports/<date>/overv
 # (Anthropic's API: needs ANTHROPIC_API_KEY in .env — skipped without it)
 # =========================================================
 HAIKU_MODEL = "claude-haiku-5-5"   # first attempt: Claude Haiku translates Arabic ↔ English
-                                   # and describes video scenes
+                                   # describes video scenes, and checks relevance
 
 HAIKU_PARALLEL_CALLS = 4           # requests sent at the same time
 

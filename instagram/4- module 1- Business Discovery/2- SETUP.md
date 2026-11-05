@@ -90,7 +90,7 @@ The Explorer's token expires in about 1 hour.
 | Token type | Lasts | Renewal |
 |---|---|---|
 | Explorer token (Step 4) | ~1 hour | — |
-| **Extended token (Step 7)**, used in the prototype | **60 days**. The prototype token expires **2026-12-25**. | Repeat Steps 4 and 7, replace `IG_ACCESS_TOKEN` in `.env` |
+| **Extended token (Step 7)**, used in the prototype | **60 days**. The crawler reports it 14 days before it expires. | Repeat Steps 4 and 7, replace `IG_ACCESS_TOKEN` in `.env` |
 | **System user token** (recommended for production) | **Never expires** | None |
 
 **When it expires:** `3- main.py` prints `🛑 Token problem`, Module 1 stops, and the browser collects everything until the token is replaced. No data is lost, but stories, posts and videos then all depend on the browser.

@@ -17,7 +17,7 @@ A working prototype that tracks what competitor banks publish on Instagram, how 
 | **Engagement** | Likes, comments, views and reposts, re-read every run, so trends over time are visible |
 | **Customer voice** | Comment text, the questions customers ask, and how often the bank answers, on the banks' posts and on posts by others |
 | **Posts by others** | What other users post about each bank, found by hashtag, by the bank's name in English and Arabic, and by tags, with noise filtered out by fixed rules and a relevance check ([how, and why](instagram/9-%20docs/7-%20FEATURES.md#keyword-search-what-people-say-about-a-bank)) |
-| **Text in two languages** | Every piece of text in an English table and an Arabic table: captions, text inside images, video scenes, what is said in videos, comments. A full snapshot every run. |
+| **Text in two languages** | Every piece of text in an English table and an Arabic table: captions, text inside images, video scenes, what is said in videos, comments. A snapshot of what each run saw, with its numbers at that moment. |
 | **Intel** | Campaign type, products, offers, calls to action and customer segments per post, plus a report per bank and a cross-bank overview |
 
 ## How it works
@@ -48,12 +48,12 @@ Almost everything runs **locally, on this computer**. The one exception is **Cla
 | Self-audit | ✅ Every stage's result is recorded, every failure has one defined response, and each run checks its own results ([how](instagram/9-%20docs/7-%20FEATURES.md#one-standard-for-every-run)) |
 | Noise control | ✅ Fixed rules while collecting, then a relevance check by Haiku on posts and comments by others; hand-checked samples recorded in [Features](instagram/9-%20docs/7-%20FEATURES.md) |
 | Quality | ✅ Checked on every run against hand-checked examples; every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
-| Data | 491 posts, 115 stories, 936 media files, 1,217 comments on the banks' posts, 459 confirmed posts by others and the comments on them, and every piece of text in the English and Arabic tables. Kept locally, never in the repo. |
-| Running | One command, `python "instagram/3- main.py"`; `--schedule` makes it run by itself every day on any machine, trying every hour until that day's run has finished (one run at a time, a backup after each run, alerts to the team); `--status` shows how it stands, and `--audit` checks the latest run's results |
+| Data | On 2026-11-05: 502 posts, 127 stories, 961 media files, 1,252 comments on the banks' posts, 513 confirmed posts by others with 107 comments kept on them, and every piece of text in the English and Arabic tables. Kept locally, never in the repo. |
+| Running | One command, `python "instagram/3- main.py"`; `--schedule` makes it run by itself every day on any machine, trying every hour until that day's run has finished (one run at a time, a backup after each run, alerts to the team); `--status` shows how it stands, and `--audit` checks the latest run's results. The first run started by the schedule, on 2026-11-05, took 96 minutes on a laptop |
 
 ## Getting started
 
-Setup takes about an hour, once: install, fill in the keys, log in to the browser once, and register the daily run. After that it runs by itself. Step by step: **[instagram/0- README.md → Quick start](instagram/0-%20README.md#quick-start-setup-order)**.
+Setup takes about an hour, once: install, fill in the keys, log in to the browser once, and register the daily run. After that it runs by itself. Step by step: **[instagram/0- README.md → Quick start](instagram/0-%20README.md#quick-start-setup-order)**. Setting it up on a new machine: **[Handover](instagram/9-%20docs/8-%20HANDOVER.md)**.
 
 ## Documentation
 
@@ -66,6 +66,7 @@ Read in this order:
 6. **[Deduplication](instagram/9-%20docs/5-%20DEDUPLICATION.md)**: how everything is stored exactly once, and checked on every run
 7. **[Known limitations](instagram/9-%20docs/2-%20KNOWN_LIMITATIONS.md)**: what each part can and can't do
 8. **[Production roadmap](instagram/9-%20docs/4-%20PRODUCTION_ROADMAP.md)**: what's needed to go to production
+9. **[Handover](instagram/9-%20docs/8-%20HANDOVER.md)**: what to know when moving it to your own machines
 
 ## Kept out of the repository
 

@@ -2,7 +2,7 @@
 
 Runs **after** collection (Modules 1 and 2). Turns the raw material into something readable. It never changes the collected data; its results go into their own tables.
 
-Everything runs **on this computer**, except one step: **Claude Haiku** (through Anthropic's API) translates every piece of text between Arabic and English and describes video scenes. **This is a first attempt: Haiku was chosen for translation (Arabic ↔ English).** Without an API key that step is skipped and the rest still runs.
+Everything runs **on this computer**, except one step: **Claude Haiku** (through Anthropic's API) translates every piece of text between Arabic and English, describes video scenes, and checks that posts and comments by others are really about the bank. **This is a first attempt: Haiku was chosen for translation (Arabic ↔ English).** Without an API key that step is skipped and the rest still runs.
 
 **Why Haiku:**
 - **What it's for:** every piece of text is needed in both English and Arabic, and the banks post in both.
@@ -12,7 +12,7 @@ Everything runs **on this computer**, except one step: **Claude Haiku** (through
 
 > 👉 **How to set it up: [2- SETUP.md](2-%20SETUP.md)** (in this folder)
 
-Four steps, one script each, run in this order by `../3- main.py` after collecting:
+Four steps, one script each, run in this order by `../3- main.py` after collecting. A step that fails is tried again at once; if it fails again, the run reports it and carries on:
 
 | Step | Script (`3- code/`) | What it does | Reads | Writes | Runs |
 |---|---|---|---|---|---|
@@ -89,7 +89,7 @@ The Excel export shows the text as **"Text in images/video"** next to each capti
 
 **Personal numbers masked:** IBANs, Emirates IDs, phone, card and account numbers become `[masked phone]` and so on (`pipeline/privacy.py`), before anything is stored in these tables and before any text is sent to the LLM. `masked_items` counts them per row. The collected data keeps the original. The Excel file and reports are masked too.
 
-**Every LLM call is logged** in the table `llm_calls` (Excel sheet **LLM calls**): a unique `call_id`, `input`, `output`, `model`, `input_tokens`, `output_tokens`, `cost_usd`, the `purpose` (translation / scene description) and a `status` (ok, failed, or rejected, with the reason). Each try is its own row. Input and output are stored masked; a scene's input is its screenshot's file path. Prices per model are in `config.py` (`LLM_PRICES`). Results and the log are saved every 50 calls, so a run that stops keeps what is done.
+**Every LLM call is logged** in the table `llm_calls` (Excel sheet **LLM calls**): a unique `call_id`, `input`, `output`, `model`, `input_tokens`, `output_tokens`, `cost_usd`, the `purpose` (translation / scene description / relevance) and a `status` (ok, failed, or rejected, with the reason). Each try is its own row. Input and output are stored masked; a scene's input is its screenshot's file path. Prices per model are in `config.py` (`LLM_PRICES`). Results and the log are saved every 50 calls, so a run that stops keeps what is done.
 
 **Banking glossary:** Haiku must translate banking terms the way they are listed in **`translation_glossary`** in [`2- label_rules.yaml`](../2-%20label_rules.yaml). For example, «بطاقة مغطاة» is a *covered card* (Islamic), not a "secured card", and «السموحة منك» is *we apologise*, not "you're welcome". Add a term whenever the review finds a mistake.
 
@@ -97,14 +97,15 @@ The Excel export shows the text as **"Text in images/video"** next to each capti
 
 Every run's log shows the coverage, e.g. `text_en: 312 rows — 140 original, 52 bank's own version, 120 translated, 0 waiting`.
 
-**A snapshot every run:** one row per piece **per run** (`run_id` = when the run started). Comparing runs shows how a post's numbers moved. `metadata` uses the same fields on every row:
+**A snapshot every run:** one row **per run** for each piece that run saw (`run_id` = when the run started). Comparing runs shows how a post's numbers moved. `metadata` uses the same fields on every row:
 
 | Row comes from | `metadata` fields |
 |---|---|
 | A bank's post or story (caption, image text, video scene, speech) | `link`, `kind`, `likes`, `comments`, `views`, `reposts` (at this run), **`files`** (the post's stored images/videos, relative to `8- data/`), hashtags, @mentions, collaborators, links, `collected_by` |
 | …one image, video frame or speech | plus **`file`** (that image, video or scene screenshot), and `at_s` (scene time) or `speech_language` |
 | A comment | `link` (the post), `kind: comment`, `likes`, `replies`, `reply_to` |
-| A post by others | `link`, `kind`, `likes`, `comments`, `found_via` |
+| A post by others | `link`, `kind`, `likes`, `comments`, `found_via`, `matched_on` |
+| A comment on a post by others | `link`, `kind: comment`, `likes`, `replies`, `reply_to`, `kept_because` |
 
 **To read it without SQL:** the Excel export (`7- export.py`) has two sheets, **Text (English)** and **Text (Arabic)**, with the latest version of every piece and its metadata in plain columns: bank, link, piece, author, posted, text, written in, where the text came from, likes, comments, views, reposts, and a clickable image / video / screenshot.
 

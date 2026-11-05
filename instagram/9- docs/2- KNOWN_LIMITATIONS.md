@@ -19,7 +19,7 @@ Meta's official API (Module 1) is the most reliable source, but it **deliberatel
 | Age-gated accounts | ❌ | ✅ | Browser only |
 | **Posts by others** (that tag or name a bank) | ❌ needs Meta's app review | ✅ | Browser only (§ 5) |
 | Shares, saves, story views, reach | ❌ | ❌ | **Not public** for other accounts |
-| Tagged accounts, music, location, follower counts | ❌ / partly | ✅ | Available to add: each is a small addition to the browser collector. |
+| People tagged, music, location, video length, size | ❌ / partly | ✅ | Browser (`posts.extras`), when Instagram sends them |
 
 ---
 
@@ -42,12 +42,11 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 
 - The API has no stories; they come only from the browser.
 - Stories **expire after 24 hours**, so the crawler must run **at least once a day** (twice is safest).
-- The bank can see the bot account in its story-viewer list. That's unavoidable when collecting stories.
+- The bank can see the crawler's account in its story-viewer list. That's unavoidable when collecting stories.
 
 ## 3. Browser risks
 
 - Automated browsing is **against Instagram's terms**, so the account can be challenged or restricted. The browser is kept to the minimum: a visit cap per run, random pauses, and it stops at any login check rather than trying to get past it.
-- If Instagram changes its internal data format, the browser finds `0 items`, saves a screenshot and the raw data, and retries next run.
 - **Confirmation requests:** on 2026-11-04 Meta asked the account holder to confirm their identity because it had detected unusual activity. After confirming, API access returned. The cause wasn't stated; that day also had more browser visits than usual, while filling gaps. Catch-up work therefore stays within the normal limit of 50 visits per run.
 - **Instagram can change what it sends.** The run audit reports a whole kind of data going missing, on the day, and the raw responses are kept for comparison. The collector may then need updating.
 - **The browser's language must stay English:** the words "this page isn't available" and "load more comments" are read in English.
@@ -87,11 +86,11 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 - **Translation and scene descriptions** use Claude Haiku (first attempt). Machine translation can miss nuance, slang and banking terms (Islamic "covered card" vs "secured card"): a glossary in `2- label_rules.yaml` fixes known terms, and a review sheet (`2- text_tables.py --review`) measures quality. Every row records where its text comes from (`text_origin`, `translation_model`), and the original is always kept in the other table. Without an API key, translations wait (empty) until a run with a key.
 - **Masking covers text, not pictures.** Personal numbers are masked in all text, but video screenshots go to the LLM as images. These are frames from the banks' public videos; numbers the LLM reads off them are masked in what is stored. Masking follows fixed number patterns, so it also masks a bank's own public phone number in the text tables (the collected data keeps it), and it doesn't mask names or usernames ([roadmap 1.4](4-%20PRODUCTION_ROADMAP.md#1-decisions-and-accounts-the-company)).
 - **Language is told apart by alphabet:** Arabic script = Arabic, Latin letters = English. A comment in another Latin-alphabet language (e.g. Portuguese) is stored as "English" and isn't translated into English, only into Arabic.
-- **Intel and comment insights use keyword rules, not AI.** They only see words that are in [`2- label_rules.yaml`](../2-%20label_rules.yaml). Currently **97%** of posts get a campaign type; the rest have no usable words (logo-only stories, slogans). Quality is measured every run against hand-checked examples (see [6- analysis/1- README.md](../6-%20analysis/1-%20README.md)).
+- **Intel and comment insights use keyword rules, not AI.** They only see words that are in [`2- label_rules.yaml`](../2-%20label_rules.yaml). On 2026-11-05, **95%** of posts and stories got a campaign type; the rest have no usable words (logo-only stories, slogans). Quality is measured every run against hand-checked examples (see [6- analysis/1- README.md](../6-%20analysis/1-%20README.md)).
 - **Reports are facts, not conclusions.** The SWOT section lists signals for an analyst to judge.
 
 ## 8. Prototype setup
 
-- **API token:** lasts 60 days (expiry and renewal: [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal)). When it expires, the browser collects everything until it's renewed.
+- **API token:** lasts 60 days (expiry and renewal: [Module 1 SETUP.md](../4-%20module%201-%20Business%20Discovery/2-%20SETUP.md#token-expiry-and-renewal)). The crawler reports it 14 days ahead. When it expires, the browser collects everything except views until it's renewed.
 - **One Instagram account** is used by both modules. If Instagram restricts it because of the browser, both stop. Production fix: [PRODUCTION_ROADMAP.md § 1](4-%20PRODUCTION_ROADMAP.md#1-decisions-and-accounts-the-company).
 - **History:** a bank's first run goes back 14 days. Story highlights and follower lists aren't collected.

@@ -9,8 +9,8 @@ pip install -r instagram/requirements.txt
 ```
 This includes **EasyOCR** (with PyTorch, a few hundred MB), **OpenCV**, **Whisper** (`faster-whisper`, speech-to-text) and the **Anthropic** library. No graphics card is needed.
 
-## Step 2 — Anthropic API key (for translation)
-Needed only for the English + Arabic text tables: Claude Haiku translates every piece of text and describes video scenes. Without a key, everything else still runs and the translations are filled in by the first run that has one.
+## Step 2 — Anthropic API key
+Claude Haiku translates every piece of text, describes video scenes, and checks that posts and comments by others are really about the bank. Without a key, everything else still runs. The first run with a key fills in the translations, and posts by others aren't shown until then.
 
 1. In the **Anthropic Console** (console.anthropic.com), use the organisation's account.
 2. **API Keys** → **Create Key** → copy it (it's shown only once).

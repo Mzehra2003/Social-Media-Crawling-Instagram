@@ -6,7 +6,7 @@
 # every day, so it stays logged in without asking for codes.
 #
 # Only run this again if ig_browser.py says the login expired.
-# Use the DEDICATED bot account only — never a personal one.
+# Use the DEDICATED account only — never a personal one.
 # =========================================================
 import asyncio
 import os
@@ -40,7 +40,7 @@ async def save_session():
 
         if not any(c["name"] == "sessionid" for c in cookies):
 
-            print("\n👉 Log in manually in the browser window (dedicated bot account).")
+            print("\n👉 Log in manually in the browser window (dedicated account).")
             print("👉 Complete any verification Instagram asks for.")
             print("👉 Tick 'Save login info' if Instagram offers it.")
             print(f"👉 Waiting up to {LOGIN_TIMEOUT_SECONDS // 60} minutes...\n")

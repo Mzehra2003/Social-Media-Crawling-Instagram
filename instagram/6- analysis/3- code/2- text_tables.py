@@ -6,13 +6,14 @@
 #   caption · image_text · video_scene · video_speech · comment · mention_caption
 # and saves it twice — in text_en (English) and text_ar (Arabic) — with a
 # snapshot of its numbers at this run (likes, comments, views, reposts…).
-# One row per piece per run: every run is a full snapshot.
+# One row per piece per run: every run is a snapshot of what it saw.
 #
 # Personal numbers (IBANs, Emirates IDs, phone, card, account) are masked before
 # anything is stored or sent (pipeline/privacy.py). Every call to Haiku gets its
 # own row in llm_calls: unique ID, input, output, model, tokens and cost.
 #
 # Claude Haiku (Anthropic's API — needs ANTHROPIC_API_KEY in instagram/.env):
+#   - checks that posts and comments by others are really about the bank
 #   - describes each video scene's screenshot (what's shown + text on screen)
 #   - translates: Arabic → English for text_en, English → Arabic for text_ar
 #     (text mixing both: both), following the banking glossary in
@@ -24,8 +25,7 @@
 #
 # Usage (from the repo folder):
 #   python "instagram/6- analysis/3- code/2- text_tables.py"                   # the latest collection run
-#   python "instagram/6- analysis/3- code/2- text_tables.py" --since <UTC>     # pieces collected since then; the snapshot is labelled with this time,
-#                                                                              # and Excel shows the newest label
+#   python "instagram/6- analysis/3- code/2- text_tables.py" --since <UTC>     # pieces collected since then, labelled with this time
 #   python "instagram/6- analysis/3- code/2- text_tables.py" --review          # translation review sheet
 # =========================================================
 import argparse
