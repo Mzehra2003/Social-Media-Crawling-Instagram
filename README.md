@@ -45,10 +45,11 @@ Almost everything runs **locally, on this computer**. The one exception is **Cla
 | Analysis | ✅ Text in images, videos broken into scenes + speech-to-text, English + Arabic text tables, intel per post, comment insights, posts by others, per-bank reports |
 | Privacy | ✅ Personal numbers (IBANs, Emirates IDs, phone, card, account) masked before anything is stored in the text tables or sent to the LLM |
 | LLM tracking | ✅ Every call logged with a unique ID, input, output, model and cost |
+| Self-audit | ✅ Every stage's result is recorded, every failure has one defined response, and each run checks its own results ([how](instagram/9-%20docs/7-%20FEATURES.md#one-standard-for-every-run)) |
 | Noise control | ✅ Fixed rules while collecting, then a relevance check by Haiku on posts and comments by others; hand-checked samples recorded in [Features](instagram/9-%20docs/7-%20FEATURES.md) |
 | Quality | ✅ Checked on every run against hand-checked examples; every record stored exactly once, confirmed by a data check each run; 3 offline test suites passing |
 | Data | 491 posts, 115 stories, 936 media files, 1,217 comments on the banks' posts, 459 confirmed posts by others and the comments on them, and every piece of text in the English and Arabic tables. Kept locally, never in the repo. |
-| Running | One command, `python "instagram/3- main.py"`; `--schedule` makes it run by itself every day on any machine, trying every hour until that day's run has finished (one run at a time, a backup after each run, alerts to the team); `--status` shows how it stands |
+| Running | One command, `python "instagram/3- main.py"`; `--schedule` makes it run by itself every day on any machine, trying every hour until that day's run has finished (one run at a time, a backup after each run, alerts to the team); `--status` shows how it stands, and `--audit` checks the latest run's results |
 
 ## Getting started
 

@@ -110,6 +110,7 @@ An audit of the database showed that most tables were already protected by uniqu
 - **Rejected translations:** the next try is told what was wrong, and a text rejected 10 times isn't sent again.
 - **Run summary:** now records the runtime of each stage and what repeats in the content.
 - **Raw responses** are stored compressed, with every byte kept.
+- **One standard for every run:** a review of every module, by how each can fail. Every stage's result is now recorded, a stage gets one more try, and a day is finished only when posts and stories have arrived. Each run audits its own results. Failures that had been possible but unreported now have one defined response: see [Features](7-%20FEATURES.md#one-standard-for-every-run).
 
 ---
 
@@ -133,6 +134,7 @@ An audit of the database showed that most tables were already protected by uniqu
 | **Quality checks inside the system** | Mistakes are caught automatically (reference examples, keyword check), not by someone spotting them | Manual review |
 | **One command per run, scheduled by the operating system** | Twice-daily runs need no extra program: a run lock makes the one command safe to start on a schedule (Windows Task Scheduler or cron), set up on the production machine. | A custom scheduler program |
 | **Noise: rules first, then Haiku** | Rules are instant and explainable but can only match words. Haiku judges meaning for what rules can't, and each decision is logged with its reason. | Rules alone (a quarter of name-search results named a bank only in passing); Haiku alone (more calls, nothing filtered without it) |
+| **One standard for every stage, and a self-audit** | The same questions and the same kinds of failure come up every run, so the system answers and handles them one way. | Handling each failure when it appears; checking each run by hand |
 | **Hourly retry for the daily run** | One start a day loses that day to any restart or crash. Trying every hour until the day's run has finished costs an hour at most, and does nothing once it's done. | A single daily start; keeping a machine on permanently |
 | **Filter noise at collection; label after** | Noise never enters the database. Labels stay in the analysis, so a keyword fix re-labels every past post without re-crawling, and a labelling problem can never break collection. | Keeping every candidate and filtering later (stores noise) |
 | **SQLite; bank list as data** | Zero setup and plain SQL (easy move to Postgres); adding a bank = adding an entry | Postgres from day one; banks in code |

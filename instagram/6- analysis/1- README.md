@@ -106,7 +106,7 @@ Every run's log shows the coverage, e.g. `text_en: 312 rows — 140 original, 52
 | A comment | `link` (the post), `kind: comment`, `likes`, `replies`, `reply_to` |
 | A post by others | `link`, `kind`, `likes`, `comments`, `found_via` |
 
-**To read it without SQL:** the Excel export (`7- export.py`) has two sheets, **Text (English)** and **Text (Arabic)**, with the latest run's rows and their metadata in plain columns: bank, link, piece, author, posted, text, written in, where the text came from, likes, comments, views, reposts, and a clickable image / video / screenshot.
+**To read it without SQL:** the Excel export (`7- export.py`) has two sheets, **Text (English)** and **Text (Arabic)**, with the latest version of every piece and its metadata in plain columns: bank, link, piece, author, posted, text, written in, where the text came from, likes, comments, views, reposts, and a clickable image / video / screenshot.
 
 | Column | |
 |---|---|

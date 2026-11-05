@@ -109,7 +109,7 @@ Rules come first because they are instant, need no outside service, and every de
 ## Text and translation
 
 ### English and Arabic tables
-- **What:** `text_en` and `text_ar` hold every piece of text in each language, one row per piece, with a snapshot per run of everything that run saw. Excel shows the latest snapshot, and the database keeps them all. Each row states where its text comes from: as written, the bank's own version, or translated.
+- **What:** `text_en` and `text_ar` hold every piece of text in each language, one row per piece, with a snapshot per run of everything that run saw. Excel shows the latest version of every piece, and the database keeps every snapshot. Each row states where its text comes from: as written, the bank's own version, or translated.
 - **Why Haiku:** local translation is weak on Gulf Arabic and banking terms. A glossary fixes known terms, and a hard rule rejects a translation that drops text or stays in the wrong language. The next try is told what was wrong, and a text rejected 10 times stays waiting instead of being sent again.
 - **Why snapshots:** the numbers beside each text are as they stood at that run, so history is preserved.
 - **Purpose:** one searchable text base in both languages.
@@ -143,6 +143,38 @@ Rules come first because they are instant, need no outside service, and every de
 - **Purpose:** audit of what was sent and received, usage per run, and evidence for any translation or relevance decision.
 - **Proven by:** IDs unique across all calls; the recorded total matches a recalculation from the tokens.
 
+### One standard for every run
+- **What:** every stage is treated the same way. Each has a time limit and its result is recorded. A stage after collecting gets one more try at once, and if it still fails the team is told and the run carries on. A day is finished only when every bank's posts and stories have been collected.
+- **Why:** a stage that failed silently would look like a good run. Stories that failed at 09:00 would expire before the next day's run, so the hourly retry applies until they arrive, up to 3 attempts.
+- **Purpose:** one predictable behaviour whatever goes wrong, without changing code for each new failure.
+- **How each kind of failure is handled:**
+
+| What happens | What the system does |
+|---|---|
+| A stage crashes or hangs | Stopped at its time limit, tried again once, reported. The error is kept in `8- data/logs/crash_<date>.log` |
+| Posts or stories don't arrive | The day stays open, and the hourly task collects only what's missing, up to 3 attempts |
+| The text tables fail | The next run reads back to the same point, so no day's text is skipped |
+| A login check, or Meta refusing access | Reported, and not repeated: a person must act. The browser covers what it can |
+| A connection drops, or Meta reports a temporary error | Up to 3 tries, then the browser covers that bank |
+| Instagram changes what it sends | The run audit reports a whole kind of data missing. The raw responses are kept for comparison |
+| A post is deleted or hidden | Recorded as no longer available, and not visited again. What's stored stays |
+| A video can't be fetched | Tried while the post is under 14 days old |
+| An image or video hangs or crashes the reader | Counted before reading, and given up on after 3 tries, so the others carry on |
+| A download or save is interrupted | Files are replaced in one step, so half a file can't pass as a whole one |
+| A run dies and leaves its browser open | Closed at the start of the next run |
+| Excel has the file open | A dated copy is saved beside it, and the audit reports it |
+| Text Excel can't hold | Characters it can't store are dropped, long text is cut at its limit of 32,767 characters, and a comment like `=)` stays text |
+| Disk space is low, or Meta's token is about to expire | Reported before the run, at under 5 GB or 14 days |
+
+- **Limits:** a change by Instagram can still need the collector updated, and a new kind of failure can still appear. The aim is that it's reported on the day by name, with the evidence kept, and doesn't lose stored data.
+- **Proven by:** `test_offline.py` and `test_analysis.py` cover each row above that doesn't need a live failure, including a step that fails once, a step that fails twice, failed stories, and a check that crashes. Not yet seen in a live run.
+
+### Run audit
+- **What:** at the end of every run, and any time with `3- main.py --audit`, `pipeline/audit.py` checks the results. It covers whether a whole kind of data went missing, this run's text rows, their metadata and files, personal numbers, translations waiting, downloads, media reading, Haiku's answers and calls, intel, reports and Excel.
+- **Why:** the same questions need answering after every run, so the system answers them itself, the same way each time.
+- **Purpose:** what needs attention appears in the run summary and the alert. Nobody has to go looking.
+- **Proven by:** `test_offline.py`; run on the live data of 2026-11-05 with 0 problems.
+
 ### Data check
 - **What:** after every run, `pipeline/integrity.py` confirms no key is stored twice and no row has lost its parent, and reports what repeats in the content.
 - **Why:** a problem should surface in the run where it appears.
@@ -174,7 +206,7 @@ Rules come first because they are instant, need no outside service, and every de
 - **Proven by:** `test_offline.py` simulates each case. On 2026-11-04 both tasks were registered with Windows Task Scheduler and fired: during a run in progress the task stopped cleanly, and with the day's run done it exited at once. On 2026-11-05 the schedule started the first run by itself at 09:00 UAE, and it went through the whole pipeline in 96 minutes.
 
 ### One Excel file
-- **What:** `8- data/instagram_data.xlsx`, rewritten at the end of every run, with ten sheets.
+- **What:** `8- data/instagram_data.xlsx`, rewritten at the end of every run, with ten sheets. The text sheets hold the latest version of every piece, so a retried or quiet run can't shorten them. Posts and comments since set aside by the relevance check aren't shown.
 - **Why:** readers shouldn't need the database to use the data.
 - **Purpose:** everything in one click.
 - **Proven by:** when the export was split into one function per sheet, every cell was compared before and after. Only one intended line of the guide differed.

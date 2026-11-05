@@ -58,6 +58,11 @@ class TokenError(Exception):
     """Token missing, invalid or expired — a human must fix .env."""
 
 
+API_TRIES = 3
+
+API_RETRY_SECONDS = 20
+
+
 class RateLimited(Exception):
     """Meta says too many calls — stop; the browser covers the rest."""
 
@@ -164,13 +169,7 @@ class GraphAPICollector:
 
         self.calls += 1
 
-        response = self.session.get(
-            f"{GRAPH_URL}/{path}",
-            params={**params, "access_token": config.IG_ACCESS_TOKEN},
-            timeout=60,
-        )
-
-        data = response.json()
+        data = self._read(path, params)
 
         if "error" not in data:
             return data
@@ -188,6 +187,24 @@ class GraphAPICollector:
             raise RateLimited(message)
 
         raise BankError(f"API error {code}: {message}")
+
+    def _read(self, path, params):
+        """One request. A dropped connection, an answer that isn't JSON, or an error Meta calls
+        temporary gets up to API_TRIES tries before it counts as a failure."""
+
+        for attempt in range(1, API_TRIES + 1):
+
+            try:
+                data = self.session.get(f"{GRAPH_URL}/{path}", timeout=60,
+                                        params={**params, "access_token": config.IG_ACCESS_TOKEN}).json()
+            except (requests.RequestException, ValueError):
+                if attempt == API_TRIES:
+                    raise
+            else:
+                if attempt == API_TRIES or not (data.get("error") or {}).get("is_transient"):
+                    return data
+
+            time.sleep(API_RETRY_SECONDS * attempt)
 
     # -----------------------------------------------------
     # token check

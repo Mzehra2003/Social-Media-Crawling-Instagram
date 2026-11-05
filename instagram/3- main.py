@@ -24,6 +24,7 @@
 #   4- bank_reports.py  one report per bank + a cross-bank overview (8- data/reports/<date>/)
 #
 # DATA CHECK — confirms no duplicates and no loose rows, and removes exact repeats (pipeline/integrity.py)
+# RUN AUDIT — the run checks its own results (pipeline/audit.py); also any time with --audit
 # EXCEL — everything in one file, 8- data/instagram_data.xlsx (rewritten every run)
 # AFTER THE RUN (pipeline/unattended.py) — a database backup, old logs removed, and a
 #   message to the team if anything needs attention. One run at a time (a run lock),
@@ -37,6 +38,7 @@
 #   python "instagram/3- main.py" --schedule                    # run by itself every day on this
 #                                                               # machine (--unschedule removes it)
 #   python "instagram/3- main.py" --status                      # is it registered, did today's run finish
+#   python "instagram/3- main.py" --audit                       # check the results of the latest run
 #   python "instagram/3- main.py" --if-due                      # what the schedule starts every hour: runs
 #                                                               # only if today's run hasn't finished
 #   python "instagram/3- main.py" --simulate-api-failure adcb   # test: API "fails" for
@@ -53,7 +55,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config  # noqa: E402
 from config import NEEDS_HUMAN_EXIT_CODE  # noqa: E402
-from pipeline import integrity, unattended  # noqa: E402
+from pipeline import audit, integrity, unattended  # noqa: E402
 from pipeline.store import Store  # noqa: E402
 
 TIMED_OUT = -1
@@ -81,6 +83,35 @@ def wait_for(process, hours):
         process.wait()
 
         return TIMED_OUT
+
+
+def analysis_step(name, script, env, attention, *args, hours=config.ANALYSIS_STEP_LIMIT_HOURS):
+    """One step after collecting. Tried again once at once; if it still fails, the team is told and the
+    run carries on, because each step works from what is stored. Returns True if it succeeded."""
+
+    print(f"\n========== {name} ==========", flush=True)
+
+    code = None
+
+    for _ in range(2):
+
+        code = wait_for(start(script, env, *args), hours)
+
+        if code == 0:
+            return True
+
+    attention.append(f"{name} failed twice (exit code {code}): see 8- data/logs/")
+
+    return False
+
+
+def guarded(name, work, attention):
+    """A check that fails must not stop the run: it's reported like anything else."""
+
+    try:
+        work()
+    except Exception as e:
+        attention.append(f"{name} failed: {e}")
 
 
 def finished(process, name, problems):
@@ -229,6 +260,8 @@ def main():
 
     parser.add_argument("--if-due", action="store_true", help="run only if today's run hasn't finished (the schedule uses this)")
 
+    parser.add_argument("--audit", action="store_true", help="check the results of the latest run, and exit")
+
     args = parser.parse_args()
 
     if args.schedule:
@@ -239,6 +272,9 @@ def main():
 
     if args.status:
         sys.exit(unattended.status())
+
+    if args.audit:
+        sys.exit(audit_latest_run())
 
     if args.simulate_api_failure and args.simulate_api_failure not in config.BANKS_BY_ID:
         parser.error(f"unknown bank id '{args.simulate_api_failure}' — see 1- collection_rules.yaml")
@@ -264,7 +300,11 @@ def locked_run(env):
 
         gap = unattended.attempt_started(started)
 
-        needs_human, attention, collectors_ok = run(env)
+        unattended.close_leftover_browser()
+
+        gap += unattended.before_the_run()
+
+        needs_human, attention, collection_complete = run(env)
 
         # ---- after the run: a database backup, old logs removed, the team told what needs attention ----
         unattended.backup_database()
@@ -273,9 +313,9 @@ def locked_run(env):
 
         unattended.alert(gap + attention)
 
-        # a collector that crashed or hung means another attempt; a person having to act doesn't,
+        # posts or stories still missing means another attempt; a person having to act doesn't,
         # because repeating it wouldn't help and Instagram must not see a login check retried
-        if collectors_ok or needs_human:
+        if collection_complete or needs_human:
             unattended.attempt_finished(datetime.now(timezone.utc), started)
             unattended.heartbeat()
 
@@ -283,7 +323,7 @@ def locked_run(env):
 
 
 def run(env):
-    """The whole pipeline, once. Returns (a person must act?, what needs attention, all collectors finished?)."""
+    """The whole pipeline, once. Returns (a person must act?, what needs attention, everything collected?)."""
 
     started_at = datetime.now(timezone.utc).isoformat()
 
@@ -331,45 +371,60 @@ def run(env):
     # ---- 3. summary ----
     attention = run_summary(started_at, problems)
 
+    reported = len(attention)   # what comes after this is added to the summary at the end
+
+    store = Store()
+
+    collection_complete = all(code in (0, NEEDS_HUMAN_EXIT_CODE) for code in codes) and audit.collection_complete(store.db, started_at)
+
+    store.close()
+
     # ---- records that are the same in everything but their ID, before the analysis reads them ----
-    remove_exact_repeats()
+    guarded("Removing exact repeats", remove_exact_repeats, attention)
 
     marks.append(("images and videos", datetime.now(timezone.utc)))
 
     # ---- analysis 1: text in new images; new videos → scenes + speech ----
     if importlib.util.find_spec("easyocr"):
-        print("\n========== Analysis 1/4: images, video scenes + speech ==========", flush=True)
-        wait_for(start(config.READ_MEDIA_SCRIPT, env), config.ANALYSIS_MAX_HOURS + 1)
+        analysis_step("Analysis 1/4: images, video scenes + speech", config.READ_MEDIA_SCRIPT, env, attention,
+                      hours=config.ANALYSIS_MAX_HOURS + 1)
     else:
-        print("\nℹ️  EasyOCR not installed — skipping images and videos (see instagram/6- analysis/2- SETUP.md).")
+        attention.append("EasyOCR isn't installed, so images and videos weren't read (see instagram/6- analysis/2- SETUP.md)")
 
     marks.append(("text tables", datetime.now(timezone.utc)))
 
     # ---- analysis 2: this run's text in English + Arabic (Haiku translates) ----
-    print("\n========== Analysis 2/4: English + Arabic text tables ==========", flush=True)
-    wait_for(start(config.TEXT_TABLES_SCRIPT, env, "--since", started_at), config.ANALYSIS_STEP_LIMIT_HOURS)
+    window = unattended.text_window(started_at)
 
-    marks.append(("intel, reports, data check, Excel", datetime.now(timezone.utc)))
+    unattended.text_tables_finished(
+        analysis_step("Analysis 2/4: English + Arabic text tables", config.TEXT_TABLES_SCRIPT, env, attention,
+                      "--since", started_at, "--from", window), window)
+
+    marks.append(("intel, reports, checks, Excel", datetime.now(timezone.utc)))
 
     # ---- analysis 3: intel per post/story + comment insights (rules, seconds) ----
-    print("\n========== Analysis 3/4: intel and comment insights ==========", flush=True)
-    wait_for(start(config.EXTRACT_INTEL_SCRIPT, env), config.ANALYSIS_STEP_LIMIT_HOURS)
+    analysis_step("Analysis 3/4: intel and comment insights", config.EXTRACT_INTEL_SCRIPT, env, attention)
 
     # ---- analysis 4: per-bank reports + overview (seconds) ----
-    print("\n========== Analysis 4/4: reports ==========", flush=True)
-    wait_for(start(config.BANK_REPORTS_SCRIPT, env), config.ANALYSIS_STEP_LIMIT_HOURS)
+    analysis_step("Analysis 4/4: reports", config.BANK_REPORTS_SCRIPT, env, attention)
 
     # ---- data check: no duplicates, no loose rows ----
-    attention += data_check()
+    guarded("The data check", lambda: attention.extend(data_check()), attention)
 
     # ---- everything in one Excel file: 8- data/instagram_data.xlsx ----
-    wait_for(start(config.EXPORT_SCRIPT, env), config.ANALYSIS_STEP_LIMIT_HOURS)
+    analysis_step("Excel", config.EXPORT_SCRIPT, env, attention)
+
+    # ---- the run checks its own results ----
+    guarded("The run audit", lambda: attention.extend(audit_run(started_at)), attention)
 
     marks.append(("end", datetime.now(timezone.utc)))
 
     write_to_summary_log(unattended.runtime_line(marks))
 
-    return needs_human, attention, all(code == 0 for code in codes)
+    if attention[reported:]:
+        write_to_summary_log("Needs attention after the analysis:\n" + "\n".join(f"  • {a}" for a in attention[reported:]))
+
+    return needs_human, attention, collection_complete
 
 
 def remove_exact_repeats():
@@ -385,6 +440,47 @@ def remove_exact_repeats():
         text = "Exact repeats removed: " + ", ".join(f"{count} in {table}" for table, count in removed.items())
         print(text, flush=True)
         write_to_summary_log(text)
+
+
+def audit_run(started_at):
+    """The run checks its own results (pipeline/audit.py). Returns what needs attention."""
+
+    store = Store()
+
+    found, figures = audit.check(store.db, started_at)
+
+    store.close()
+
+    print("\n" + figures, flush=True)
+
+    write_to_summary_log(figures)
+
+    return found
+
+
+def audit_latest_run():
+    """--audit: the same checks on the latest run, any time."""
+
+    store = Store()
+
+    latest = store.db.execute("SELECT MAX(run_id) FROM text_en").fetchone()[0]
+
+    if latest is None:
+        print("Nothing has been collected yet.")
+        return 0
+
+    found, figures = audit.check(store.db, latest)
+
+    found += integrity.problems(store.db)
+
+    store.close()
+
+    print(figures)
+
+    for problem in found:
+        print(f"  • {problem}")
+
+    return 1 if found else 0
 
 
 def data_check():

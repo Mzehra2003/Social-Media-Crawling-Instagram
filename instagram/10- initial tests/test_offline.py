@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # Windows console
 
@@ -38,7 +39,7 @@ BANK = {"id": "adcb", "instagram": {"handle": "adcb_official", "stories": True}}
 # sample Instagram responses (both data formats)
 # ---------------------------------------------------------
 V1_PROFILE = {"items": [
-    {"code": "REEL1", "pk": 1, "taken_at": 1790000000, "product_type": "clips",
+    {"code": "REEL1", "pk": 1, "taken_at": int(time.time()) - 86400, "product_type": "clips",
      "caption": {"text": "AED 800 cashback"}, "like_count": 5, "comment_count": 1,
      "user": {"username": "adcb_official"},
      "image_versions2": {"candidates": [{"url": "http://cover"}]}},          # grid: no video link
@@ -64,7 +65,7 @@ STORIES = {"reels": {"1": {"items": [
      "image_versions2": {"candidates": [{"url": "http://story"}]}}]}}}
 
 POST_PAGE = {"items": [
-    {"code": "REEL1", "pk": 1, "taken_at": 1790000000, "product_type": "clips",
+    {"code": "REEL1", "pk": 1, "taken_at": int(time.time()) - 86400, "product_type": "clips",
      "user": {"username": "adcb_official"},
      "video_versions": [{"url": "http://reel1.mp4"}],
      "image_versions2": {"candidates": [{"url": "http://cover"}]}}]}
@@ -642,6 +643,104 @@ check("repeated content: one line for the run summary",
 repeats.close()
 
 from pipeline import unattended  # noqa: E402
+
+# ---- the run audit and how a day is finished ----
+from pipeline import audit  # noqa: E402
+
+audited = Store(os.path.join(TMP, "audited.db"))
+START = "2026-11-05T05:00:00+00:00"
+
+
+def task(bank, collector, name, ok, error=None, items=1):
+    audited.db.execute("""INSERT INTO runs (bank_id, collector, task, started_at_utc, items_found, ok, error)
+                          VALUES (?, ?, ?, ?, ?, ?, ?)""", (bank, collector, name, START, items, ok, error))
+
+
+for bank in config.BANKS:
+    task(bank["id"], "browser", "stories", 1)
+    task(bank["id"], "browser", "profile", 1)
+check("a day with every bank's posts and stories is complete", audit.collection_complete(audited.db, START))
+task("adcb", "api", "profile", 0, "API error")
+check("…an API failure the browser covered doesn't change that", audit.collection_complete(audited.db, START))
+task("adcb", "browser", "stories", 0, "story viewer opened but no story data was captured")
+check("failed stories mean the day isn't finished: they would expire before tomorrow",
+      not audit.collection_complete(audited.db, START))
+task("adcb", "browser", "stories", 1)
+check("…until a later attempt collects them", audit.collection_complete(audited.db, START))
+task("fab", "browser", "stories", 0, "VisitBudgetSpent")
+check("a visit limit reached is carried over, not a failure", audit.collection_complete(audited.db, START))
+for n in range(3):
+    task("adcb", "browser", "comments", 0, "0 items found — check account or data format", 0)
+check("the audit reports comment visits that all came back empty: a possible format change",
+      any("format may have changed" in p for p in audit.format_problems(audited.db, START)))
+config.REPORTS_DIR, config.EXPORT_FILE = os.path.join(TMP, "no_reports"), os.path.join(TMP, "no_excel.xlsx")
+found, figures = audit.check(audited.db, START)
+check("the audit reports a run with no text rows, no reports and no Excel, with one line of figures",
+      "No text rows were saved for this run" in found and any("reports" in p for p in found)
+      and any("instagram_data.xlsx" in p for p in found) and figures.startswith("Run audit: 0 text rows"))
+audited.close()
+
+# ---- an exit code that isn't 0 is never missed: each step gets one more try, then is reported ----
+main_spec = importlib.util.spec_from_file_location("main_script", os.path.join(config.BASE_DIR, "3- main.py"))
+main_script = importlib.util.module_from_spec(main_spec)
+main_spec.loader.exec_module(main_script)
+counter_file = os.path.join(TMP, "tries.txt")
+flaky = os.path.join(TMP, "flaky.py")
+with open(flaky, "w", encoding="utf-8") as f:
+    f.write(f"""import os, sys
+path = {counter_file!r}
+tries = int(open(path).read()) + 1 if os.path.exists(path) else 1
+open(path, "w").write(str(tries))
+sys.exit(0 if tries >= 2 else 1)
+""")
+attention = []
+check("an analysis step that fails once is tried again at once, and nothing is reported",
+      main_script.analysis_step("Step", flaky, os.environ.copy(), attention) and attention == [])
+broken_step = os.path.join(TMP, "broken_step.py")
+with open(broken_step, "w", encoding="utf-8") as f:
+    f.write("import sys; sys.exit(5)")
+check("an analysis step that fails twice is reported, and the run goes on",
+      not main_script.analysis_step("Step", broken_step, os.environ.copy(), attention)
+      and "Step failed twice (exit code 5)" in attention[0])
+errors = []
+main_script.guarded("A check", lambda: 1 / 0, errors)
+check("a check that crashes is reported, and doesn't stop the run", errors and errors[0].startswith("A check failed"))
+
+state_before = config.RUN_STATE_FILE
+config.RUN_STATE_FILE = os.path.join(TMP, "state_window.json")
+unattended.text_tables_finished(False, "2026-11-01")
+check("text tables that failed: the next run reads back to the same point", unattended.text_window("2026-11-02") == "2026-11-01")
+unattended.text_tables_finished(True, "2026-11-01")
+check("…and once they succeed, each run reads its own", unattended.text_window("2026-11-02") == "2026-11-02")
+config.RUN_STATE_FILE = state_before
+
+
+class FakeToken:
+    def __init__(self, data):
+        self.data = data
+
+    def get(self, *args, **kwargs):
+        return type("Reply", (), {"json": lambda _: {"data": self.data}})()
+
+
+token_before = config.IG_ACCESS_TOKEN
+config.IG_ACCESS_TOKEN = "token"
+check("Meta's token: days left, from whichever date comes first",
+      5.9 < unattended.token_days_left(FakeToken({"expires_at": 0, "data_access_expires_at": time.time() + 6 * 86400})) < 6.1)
+check("Meta's token: one that doesn't expire has no date", unattended.token_days_left(FakeToken({"expires_at": 0})) is None)
+config.IG_ACCESS_TOKEN = token_before
+
+store_gone = Store(os.path.join(TMP, "gone.db"))
+store_gone.upsert({"shortcode": "GONE1", "bank_id": "adcb", "kind": "image", "source": "api", "comments": 3,
+                   "posted_at_utc": (datetime.now(timezone.utc) - timedelta(days=3)).isoformat(), "media": []})
+due_before = [p["shortcode"] for p in store_gone.posts_needing_comments({"adcb"})]
+store_gone.post_is_gone("posts", "GONE1")
+check("a post Instagram no longer shows isn't visited again", due_before == ["GONE1"] and store_gone.posts_needing_comments({"adcb"}) == [])
+store_gone.upsert({"shortcode": "OLDVID", "bank_id": "adcb", "kind": "reel", "source": "api", "posted_at_utc": "2020-01-01T00:00:00+00:00",
+                   "media": [{"type": "video", "url": None}]})
+store_gone.db.execute("UPDATE media SET missing = 1 WHERE shortcode = 'OLDVID'")
+check("a withheld video on an old post stops using visits", store_gone.missing_videos({"adcb"}) == [])
+store_gone.close()
 
 moment = lambda minute: datetime(2026, 11, 5, 9, minute, tzinfo=timezone.utc)
 check("runtime: the total and each stage, for the run summary",

@@ -61,8 +61,11 @@ def download_record_media(record, retries=3):
 
                 if response.status_code == 200 and response.content:
 
-                    with open(path, "wb") as f:
+                    # replaced in one step: a run that dies can't leave half a file that looks stored
+                    with open(path + ".part", "wb") as f:
                         f.write(response.content)
+
+                    os.replace(path + ".part", path)
 
                     item["local_path"] = os.path.relpath(path, config.DATA_DIR)
 

@@ -733,6 +733,16 @@ async def capture_embedded(page, captured):
             captured.append({"url": f"embedded:{page.url}", "body": body})
 
 
+class PostGone(Exception):
+    """Instagram shows "this page isn't available": deleted or hidden. Not a failure of the collector."""
+
+
+async def stop_if_gone(page):
+
+    if await page.get_by_text("Sorry, this page isn't available").count():
+        raise PostGone()
+
+
 VIEW_STORY_TEXT = re.compile(r"view stor(y|ies)", re.I)
 
 
@@ -967,6 +977,14 @@ class BrowserCollector:
 
             raise
 
+        except PostGone:
+
+            self.store.finish_run(run_id, 0, True)
+
+            log.info("   the post is no longer on Instagram: its comments won't be visited again")
+
+            return []
+
         except Exception as e:
 
             self.store.finish_run(run_id, 0, False, str(e))
@@ -1129,6 +1147,12 @@ class BrowserCollector:
 
             try:
 
+                try:
+                    await stop_if_gone(page)
+                except PostGone:
+                    self.store.post_is_gone("posts", shortcode)
+                    raise
+
                 await load_more_comments(page, captured, handle)
 
                 self._save(bank, "comments", captured)   # raw data + refreshed post numbers
@@ -1169,6 +1193,12 @@ class BrowserCollector:
             self.store.comment_visit_started("mentions", shortcode)
 
             try:
+
+                try:
+                    await stop_if_gone(page)
+                except PostGone:
+                    self.store.post_is_gone("mentions", shortcode)
+                    raise
 
                 await load_more_comments(page, captured, banks[0]["instagram"]["handle"])
 

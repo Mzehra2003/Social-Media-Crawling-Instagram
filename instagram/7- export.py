@@ -32,6 +32,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -92,25 +93,33 @@ ORIGINS = {"original": "as written", "bank_version": "bank's own version", "tran
 
 
 def text_sheet(ws, db, table, column, names, since):
-    """The latest run's snapshot of text_en / text_ar: one row per piece of text, with its
-    metadata (link, numbers, stored file) in plain columns instead of JSON."""
+    """The latest version of every piece of text in text_en / text_ar, as of the run that last saw it,
+    with its metadata (link, numbers, stored file) in plain columns instead of JSON. A retried or quiet
+    run can't shorten it. A post or comment since set aside by the relevance check isn't shown."""
 
     run = db.execute(f"SELECT MAX(run_id) FROM {table}").fetchone()[0]
 
     rows = []
 
     for r in db.execute(
-        f"""SELECT * FROM {table} WHERE run_id = ? AND (posted_at_utc >= ? OR posted_at_utc IS NULL)
+        f"""SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id, bank_id, source, item_ref
+                                                        ORDER BY run_id DESC) AS version FROM {table}) t
+            WHERE version = 1 AND (posted_at_utc >= ? OR posted_at_utc IS NULL)
+              AND (source != 'mention_caption' OR EXISTS (SELECT 1 FROM mentions m WHERE m.shortcode = t.post_id
+                       AND m.bank_id = t.bank_id AND m.relevance_checked_at_utc IS NOT NULL))
+              AND (source != 'mention_comment' OR EXISTS (SELECT 1 FROM mention_comments c WHERE c.comment_id = t.item_ref
+                       AND c.bank_id = t.bank_id AND c.relevant = 1))
             ORDER BY bank_id, posted_at_utc DESC, post_id, source, item_ref""",
-        (run, since),
+        (since,),
     ):
         meta = json.loads(r["metadata"] or "{}")
 
-        file = meta.get("file") or (meta.get("files") or [None])[0]   # this piece's file, or the post's first
+        # this piece's file, or the post's first (the oldest snapshots name a screenshot and a post link)
+        file = meta.get("file") or meta.get("screenshot") or (meta.get("files") or [None])[0]
 
         rows.append([
             (names.get(r["bank_id"], r["bank_id"]), None),
-            (meta.get("link"), meta.get("link")),
+            (meta.get("link") or meta.get("post_link"), meta.get("link") or meta.get("post_link")),
             (PIECES.get(r["source"], r["source"]), None),
             ("@" + r["author"] if r["author"] else "", None),
             (uae_time(r["posted_at_utc"]), None),
@@ -135,7 +144,13 @@ def text_sheet(ws, db, table, column, names, since):
 
     ws.append([])
 
-    ws.append([f"Snapshot of the run started {uae_time(run):%Y-%m-%d %H:%M} UAE" if run else "No text tables yet"])
+    ws.append([f"The latest version of every piece. Newest run: {uae_time(run):%Y-%m-%d %H:%M} UAE" if run else "No text tables yet"])
+
+
+def cell_value(value):
+    """Characters Excel can't hold make saving fail, and its limit per cell is 32,767 characters."""
+
+    return ILLEGAL_CHARACTERS_RE.sub("", value)[:32767] if isinstance(value, str) else value
 
 
 def write_sheet(ws, headers, rows, widths, link_columns=(), wrap_columns=()):
@@ -149,7 +164,7 @@ def write_sheet(ws, headers, rows, widths, link_columns=(), wrap_columns=()):
 
     for row in rows:
 
-        ws.append([value for value, _ in row])
+        ws.append([cell_value(value) for value, _ in row])
 
         r = ws.max_row
 
@@ -157,7 +172,10 @@ def write_sheet(ws, headers, rows, widths, link_columns=(), wrap_columns=()):
 
             cell = ws.cell(row=r, column=c)
 
-            if link:
+            if cell.data_type == "f":   # a comment like "=)" is text, not a formula
+                cell.data_type = "s"
+
+            if link and len(link) < 2000:   # Excel's limit for a link
                 cell.hyperlink = link
                 cell.font = LINK_FONT
 
@@ -608,14 +626,18 @@ def export(days=None):
 
     store.close()
 
-    # always the same file, so it's always the latest
+    # always the same file, so it's always the latest; replaced in one step, so a crash can't leave half of it
     path = config.EXPORT_FILE
 
+    unfinished = path + ".tmp"
+
+    wb.save(unfinished)
+
     try:
-        wb.save(path)
+        os.replace(unfinished, path)
     except PermissionError:   # the file is open in Excel: save next to it instead of failing
         path = path.replace(".xlsx", f"_{datetime.now():%Y_%m_%d_%H%M}.xlsx")
-        wb.save(path)
+        os.replace(unfinished, path)
         print("ℹ️  instagram_data.xlsx is open in Excel — saved a dated copy instead.")
 
     print(f"✅ Exported {len(d.posts)} posts and {len(d.stories)} stories -> {path}")

@@ -502,6 +502,8 @@ REPOST_MIN_CAPTION = 20          # captions shorter than this are too generic to
 REPOST_MAX_DIFFERENCE = 6        # picture fingerprints differing in at most 6 of 64 bits = same picture
 
 
+EXAMPLES_FAILED = 3              # exit code: the rules no longer give a hand-checked answer
+
 def repost_links(posts, picture_hashes, picture_texts=None):
     """
     {shortcode: the earlier post it repeats}. A post is a repost when the SAME bank posted the
@@ -641,7 +643,7 @@ def run(store, keywords=None):
              "add keywords to 2- label_rules.yaml to cover them).",
              round(100 * (len(posts) - other) / len(posts)) if posts else 0)
 
-    return 0
+    return EXAMPLES_FAILED if failures else 0
 
 
 def main():

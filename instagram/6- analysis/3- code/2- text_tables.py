@@ -512,7 +512,7 @@ class Haiku:
         text = privacy.masked(text)
 
         reply, _ = self._ask("relevance", text, system=prompt, messages=[{"role": "user", "content": text}],
-                             max_tokens=500, output_config={"effort": "low", "format": RELEVANCE_FORMAT})
+                             max_tokens=2000, output_config={"effort": "low", "format": RELEVANCE_FORMAT})
 
         if reply is None:
             return None
@@ -664,11 +664,11 @@ class TextTables:
     # -----------------------------------------------------
     # 2. snapshot: every piece, in both tables
     # -----------------------------------------------------
-    def save_snapshot(self, since):
+    def save_snapshot(self, since, window=None):
 
         saved = 0
 
-        for piece in pieces(self.db, since):
+        for piece in pieces(self.db, window or since):
 
             piece["text"], masked_items = privacy.mask(piece["text"])   # before anything is stored or sent
 
@@ -818,7 +818,8 @@ class TextTables:
     # -----------------------------------------------------
     # run
     # -----------------------------------------------------
-    def run(self, since):
+    def run(self, since, window=None):
+        """since labels the snapshot; window is from when to read, earlier if the last run's text tables failed."""
 
         described = 0
 
@@ -826,11 +827,11 @@ class TextTables:
             try:
                 self.check_relevance()
                 self.check_comments()
-                described = self.describe_scenes(since)
+                described = self.describe_scenes(window or since)
             except KeyRejected as e:
                 self.stop_haiku(e)
 
-        saved = self.save_snapshot(since)
+        saved = self.save_snapshot(since, window)
 
         try:
             reused, translated, waiting = self.translate()
@@ -978,6 +979,8 @@ def main():
 
     parser.add_argument("--since", help="UTC time the run started (default: the latest collection run)")
 
+    parser.add_argument("--from", dest="window", help="read pieces from this UTC time (default: --since)")
+
     parser.add_argument("--review", action="store_true",
                         help="only make a translation review sheet (8- data/reviews/) for an Arabic speaker")
 
@@ -999,7 +1002,7 @@ def main():
         log.info("Nothing collected yet.")
         sys.exit(0)
 
-    code = TextTables(store, Haiku() if config.ANTHROPIC_API_KEY else None).run(since)
+    code = TextTables(store, Haiku() if config.ANTHROPIC_API_KEY else None).run(since, args.window)
 
     store.close()
 

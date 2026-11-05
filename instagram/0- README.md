@@ -119,6 +119,7 @@ instagram/
 ├── pipeline/                           ← code shared by all scripts (no need to open)
 │   ├── store.py                        ← saves everything into the database, each record once
 │   ├── integrity.py                    ← data check after every run: no duplicates, no loose rows
+│   ├── audit.py                        ← the run checks its own results (also 3- main.py --audit)
 │   ├── privacy.py                      ← masks personal numbers before text is stored or sent to the LLM
 │   ├── unattended.py                   ← the daily run: registering it, retrying until done, one run at a time, backups, alerts
 │   ├── media.py                        ← downloads images and videos

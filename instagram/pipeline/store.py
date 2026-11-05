@@ -770,6 +770,14 @@ class Store:
 
         self.db.commit()
 
+    def post_is_gone(self, table, shortcode):
+        """Instagram no longer shows this post: its comments aren't visited again. What's stored stays."""
+
+        self.db.execute(f"UPDATE {table} SET comments_attempts = ? WHERE shortcode = ?",
+                        (config.COMMENT_VISIT_ATTEMPTS, shortcode))
+
+        self.db.commit()
+
     def banks_of_mention(self, shortcode):
         """Every bank a post by others is about, including ones whose comments aren't due."""
 
@@ -909,13 +917,16 @@ class Store:
         return row["oldest"]
 
     def missing_videos(self, bank_ids=None):
-        """Posts that have a video Instagram's API didn't give us a file for."""
+        """Recent posts that have a video Instagram's API didn't give us a file for. One still missing
+        after ENGAGEMENT_TRACK_DAYS stops being visited, so it can't use up visits for ever."""
+
+        oldest = (datetime.now(timezone.utc) - timedelta(days=config.ENGAGEMENT_TRACK_DAYS)).isoformat()
 
         rows = self.db.execute(
             """SELECT DISTINCT p.shortcode, p.bank_id, p.posted_at_utc
                FROM media m JOIN posts p ON p.shortcode = m.shortcode
-               WHERE m.missing = 1 AND p.kind != 'story'
-               ORDER BY p.posted_at_utc DESC"""
+               WHERE m.missing = 1 AND p.kind != 'story' AND p.posted_at_utc >= ?
+               ORDER BY p.posted_at_utc DESC""", (oldest,)
         ).fetchall()
 
         return [

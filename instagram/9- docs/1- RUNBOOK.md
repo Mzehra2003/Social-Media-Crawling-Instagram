@@ -89,6 +89,7 @@ python "instagram/3- main.py" --schedule     # registers it with the operating s
 - **The machine can be shut down at any time.** Everything saves as it goes; an interrupted run starts again at the next hourly try once the machine is back on, and carries on from where it stopped.
 - A run that crashes 3 times in a day stops for that day and alerts the team. A run stopped by a login check isn't repeated until the next day: Instagram must not see a login check retried.
 - `python "instagram/3- main.py" --status` shows whether it is registered, when the last complete run was, and how today's is going.
+- `python "instagram/3- main.py" --audit` checks the results of the latest run: see [One standard for every run](7-%20FEATURES.md#one-standard-for-every-run).
 - If the last complete run is over 26 hours old, the team is told. **To be told when the machine itself is off**, set `HEARTBEAT_URL` in `instagram/.env` to a monitor such as healthchecks.io, which alerts when the call after each run doesn't arrive.
 - **The machine must be on, with its user logged in**, because the browser opens a window. On a server with no screen, set `HEADLESS = True` in `config.py` and test one run first.
 - Instagram stories last 24 hours. Runs exactly 24 hours apart can miss a story posted just after the browser visited that bank, if the next visit comes a few minutes later than the day before. To rule that out, schedule a second run from Task Scheduler or cron 12 hours later; the run lock keeps them from overlapping.
@@ -115,7 +116,7 @@ Every run of `3- main.py` writes **`instagram/8- data/instagram_data.xlsx`**: al
 | **Comments** | Every collected comment: post, time, **username, text**, likes, comment or reply, **whether the bank wrote it** |
 | **Posts by others** | Posts by other users about each bank (noise filtered out): who posted, when, what they post, products, offer, customer segment, likes, comments, Instagram link |
 | **Engagement history** | Every reading of every post's numbers (likes, comments, views, reposts), to see how each post grew |
-| **Text (English)** / **Text (Arabic)** | The latest run's `text_en` / `text_ar`: every caption, text in an image, video scene, speech, comment and post by others, in that language, with its link, numbers, where the text came from (as written / bank's own version / translated) and a clickable image, video or scene screenshot |
+| **Text (English)** / **Text (Arabic)** | The latest version of every piece in `text_en` / `text_ar`: every caption, text in an image, video scene, speech, comment and post by others, in that language, with its link, numbers, where the text came from (as written / bank's own version / translated) and a clickable image, video or scene screenshot |
 
 ---
 
@@ -146,6 +147,9 @@ Logs and screenshots older than 90 days are deleted automatically (`LOGS_KEPT_DA
 | `✅ Data check: no duplicates, no loose rows.` | The end of every run: every record is stored exactly once ([5- DEDUPLICATION.md](5-%20DEDUPLICATION.md)) | — |
 | `Repeated content: N of N text rows unchanged …` | What repeats in the content this run ([5- DEDUPLICATION.md](5-%20DEDUPLICATION.md)) | A figure far from the usual: look at what changed |
 | `Exact repeats removed: N in …` | Records identical in everything but their ID were reduced to one | Normally absent. If it appears often, report it with the log |
+| `Run audit: N text rows (…), N problem(s).` | The run checked its own results. Any problems are listed under **Needs attention after the analysis** | Act on the line named |
+| `… failed twice (exit code N)` | A stage failed and was tried again at once. The run carried on | See `8- data/logs/`, including `crash_<date>.log` |
+| `Meta's token expires in N days` | Reported 14 days ahead | Renew `IG_ACCESS_TOKEN` in `instagram/.env` |
 | `Runtime: N min in total (…)` | How long the run and each stage took (2026-11-05: 96 minutes) | A stage far longer than usual: check that stage's log |
 | `⚠️ Data check found problems: …` | A duplicate key or a loose row was found; each problem is named | Report it with the log; the data itself is kept, nothing is deleted automatically |
 | `Text tables: N piece(s) saved … translations: N new, N reused, N waiting` | This run's text saved in `text_en` + `text_ar`; "waiting" = no translation yet | If "waiting" and "no ANTHROPIC_API_KEY": add the key (see [6- analysis/2- SETUP.md](../6-%20analysis/2-%20SETUP.md)) |

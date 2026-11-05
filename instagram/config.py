@@ -7,6 +7,8 @@
 #   secrets  → .env (never committed)
 # =========================================================
 import os
+import sys
+import traceback
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -82,6 +84,18 @@ for folder in (DATA_DIR, MEDIA_DIR, RAW_DIR, LOG_DIR, LOGIN_DIR):
     os.makedirs(folder, exist_ok=True)
 
 
+def log_crash(kind, error, trace):
+    """A script that crashes leaves its error in 8- data/logs/crash_<date>.log: a scheduled run has no screen."""
+
+    with open(os.path.join(LOG_DIR, f"crash_{datetime.now():%Y_%m_%d}.log"), "a", encoding="utf-8") as f:
+        traceback.print_exception(kind, error, trace, file=f)
+
+    sys.__excepthook__(kind, error, trace)
+
+
+sys.excepthook = log_crash
+
+
 # =========================================================
 # RUN ID — when this run started (UTC). 3- main.py sets it for both
 # collectors and the analysis, so everything from one run shares it;
@@ -118,6 +132,10 @@ ANALYSIS_STEP_LIMIT_HOURS = 3      # the same for each analysis step after media
 BACKUPS_KEPT = 14                  # database copies kept in 8- data/backups/ (one per run, newest kept)
 
 LOGS_KEPT_DAYS = 90                # log files and failure screenshots older than this are deleted
+
+DISK_WARNING_GB = 5                # the team is told when less free space than this is left
+
+TOKEN_WARNING_DAYS = 14            # the team is told this long before Meta's token expires
 
 
 # =========================================================

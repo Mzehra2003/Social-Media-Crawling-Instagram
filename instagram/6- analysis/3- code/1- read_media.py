@@ -36,7 +36,6 @@ import os
 import re
 import sys
 import time
-from datetime import datetime
 
 import cv2
 
@@ -552,13 +551,15 @@ class MediaReader:
                          max_hours, len(items) - n + 1)
                 break
 
-            attempts = item["attempts"] or 0
+            attempts = (item["attempts"] or 0) + 1
+
+            # counted before reading: a file that hangs or crashes the reader isn't tried for ever
+            self.save(item, failure("stopped while reading"), attempts)
 
             try:
                 result = self.read_item(item)
 
             except Exception as e:   # anything unexpected: recorded, retried next run, then given up
-                attempts += 1
                 result = unreadable(f"failed {attempts}×: {e}") if attempts >= MAX_ATTEMPTS else failure(e)
                 log.warning("   %s/%s #%d %s: %s", item["bank_id"], item["shortcode"], item["position"],
                             result["status"], e)

@@ -495,6 +495,12 @@ log_store.upsert({"shortcode": "L1", "bank_id": "adcb", "kind": "image", "source
 haiku = real_haiku([FakeReply(json.dumps({"english": "Apply for the new card today", "arabic": "قدّم على البطاقة الجديدة اليوم"}))])
 tt.TextTables(log_store, haiku).run("2020-01-01T00:00:00+00:00")
 rows = log_store.db.execute("SELECT * FROM llm_calls").fetchall()
+check("text tables: a run after a failed one reads back to where that one began, under its own label",
+      tt.TextTables(log_store, real_haiku([])).run("2030-01-01T00:00:00+00:00", "2020-01-01T00:00:00+00:00") == 0
+      and log_store.db.execute("SELECT COUNT(*) FROM text_en WHERE run_id = '2030-01-01T00:00:00+00:00'").fetchone()[0] == 1)
+log_store.db.execute("DELETE FROM text_en WHERE run_id = '2030-01-01T00:00:00+00:00'")
+log_store.db.execute("DELETE FROM text_ar WHERE run_id = '2030-01-01T00:00:00+00:00'")
+log_store.db.commit()
 check("LLM log: saved in the llm_calls table, nothing left waiting",
       len(rows) == 1 and rows[0]["cost_usd"] > 0 and haiku.calls == [])
 check("LLM log: the data check covers it", "llm_calls" in integrity.UNIQUE_KEYS and integrity.problems(log_store.db) == [])
@@ -586,6 +592,19 @@ story_pictures = {"S1": "ff00ff00ff00ff00", "S2": "ff00ff00ff00ff00", "S3": "ff0
 offer = "Get 5% cashback with your new card today"
 check("reposts: a story with the same picture and the same text in it is linked; a different text, or none, is not",
       ei.repost_links(stories, story_pictures, {"S1": offer, "S2": offer, "S3": "Another offer entirely, for students"}) == {"S2": "S1"})
+
+export_spec = importlib.util.spec_from_file_location("export_script", config.EXPORT_SCRIPT)
+export_script = importlib.util.module_from_spec(export_spec)
+export_spec.loader.exec_module(export_script)
+from openpyxl import Workbook, load_workbook  # noqa: E402
+sheet_book = Workbook()
+export_script.write_sheet(sheet_book.active, ["A", "B"], [[("=)", None), ("bad\x01char", "x" * 3000)], [("y" * 40000, None), (5, None)]], [10, 10])
+sheet_path = os.path.join(TMP, "sheet.xlsx")
+sheet_book.save(sheet_path)
+sheet = load_workbook(sheet_path).active
+check("Excel: a comment like =) stays text, a character Excel can't hold is dropped, long text and links fit its limits",
+      sheet["A2"].value == "=)" and sheet["A2"].data_type == "s" and sheet["B2"].value == "badchar"
+      and sheet["B2"].hyperlink is None and len(sheet["A3"].value) == 32767)
 
 check("every result explains itself (evidence)", "cashback" in youth["evidence"]["campaign_types"]["promotion / offer"])
 

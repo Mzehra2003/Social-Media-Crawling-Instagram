@@ -9,6 +9,7 @@
 #   backup_database()  a copy of the database after every run, newest BACKUPS_KEPT kept
 #   delete_old_files() logs and failure screenshots older than LOGS_KEPT_DAYS deleted
 #   runtime_line()     how long the run and each of its stages took
+#   before_the_run()   a browser left by a dead run closed; low disk space and an expiring token reported
 # Every step here is best-effort: a problem is reported, never allowed to stop a run.
 #
 #   install_schedule() the daily run on this machine, with the operating system's own
@@ -20,6 +21,7 @@ import importlib.util
 import json
 import os
 import platform
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -281,6 +283,76 @@ def runtime_line(marks):
     stages = ", ".join(f"{name} {minutes(start, end)}" for (name, start), (_, end) in zip(marks, marks[1:]))
 
     return f"Runtime: {minutes(marks[0][1], marks[-1][1])} in total ({stages})."
+
+
+def close_leftover_browser():
+    """A run that died can leave its browser open, and the next run then can't open the same profile.
+    Only called holding the run lock, so no other run can be using it."""
+
+    profile = config.BROWSER_PROFILE_DIR
+
+    if os.name == "nt":
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + profile.replace("'", "''")
+                        + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                       capture_output=True)
+    else:
+        subprocess.run(["pkill", "-f", profile], capture_output=True)
+
+
+def token_days_left(session=requests):
+    """Days until Meta's token or its data access expires, or None if it doesn't or Meta can't say."""
+
+    if not config.IG_ACCESS_TOKEN:
+        return None
+
+    try:
+        data = session.get(f"https://graph.facebook.com/{config.GRAPH_API_VERSION}/debug_token", timeout=30,
+                           params={"input_token": config.IG_ACCESS_TOKEN, "access_token": config.IG_ACCESS_TOKEN}
+                           ).json().get("data") or {}
+    except (requests.RequestException, ValueError):
+        return None
+
+    ends = [t for t in (data.get("expires_at"), data.get("data_access_expires_at")) if t]
+
+    return (min(ends) - time.time()) / 86400 if ends else None
+
+
+def before_the_run():
+    """What needs attention before anything goes wrong because of it."""
+
+    found = []
+
+    free = shutil.disk_usage(config.DATA_DIR).free / 1e9
+
+    if free < config.DISK_WARNING_GB:
+        found.append(f"Only {free:.1f} GB of disk space left")
+
+    days = token_days_left()
+
+    if days is not None and days < config.TOKEN_WARNING_DAYS:
+        found.append(f"Meta's token expires in {max(days, 0):.0f} days: renew IG_ACCESS_TOKEN in instagram/.env")
+
+    return found
+
+
+def text_window(started_at):
+    """From when the text tables should read: this run, or the start of a run whose text tables failed."""
+
+    return read_state().get("text_tables_from") or started_at
+
+
+def text_tables_finished(succeeded, window):
+    """If the text tables failed, the next run reads back to the same point, so no day's text is skipped."""
+
+    state = read_state()
+
+    state.pop("text_tables_from", None)
+
+    if not succeeded:
+        state["text_tables_from"] = window
+
+    write_state(state)
 
 
 def delete_old_files():
