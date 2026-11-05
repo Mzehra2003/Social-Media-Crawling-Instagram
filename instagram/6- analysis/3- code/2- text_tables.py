@@ -282,6 +282,8 @@ TRANSLATION_MAX_TOKENS = 8000   # far more than any caption needs; stops a reply
 
 TRANSLATION_TRIES = 2           # tries per text per run before it waits for the next run
 
+TRANSLATION_MAX_REJECTED = 10   # a text rejected this often in all stays waiting, and isn't sent again
+
 SHORT_TEXT = 25                 # letters: up to this, a text may stay unchanged in the other language
 
 
@@ -447,24 +449,34 @@ class Haiku:
 
         text = privacy.masked(text)
 
+        problem = None
+
         for _ in range(TRANSLATION_TRIES):
 
-            result = self._translate_once(text)
+            result, problem = self._translate_once(text, problem)
 
             if result:
                 return result
 
         return None
 
-    def _translate_once(self, text):
+    def _translate_once(self, text, last_problem=None):
+        """Returns (english, arabic) and no problem, or None and what was wrong with the reply.
+        The next try is told what was wrong: often only the words quoted in a description were translated."""
+
+        prompt = self.translate_prompt
+
+        if last_problem:
+            prompt += (f"\nYour previous reply was rejected: {last_problem}. Translate every part of the text, "
+                       "including all of a description and not just the words it quotes.")
 
         reply, call = self._ask("translation", text,
-                                system=self.translate_prompt, messages=[{"role": "user", "content": text}],
+                                system=prompt, messages=[{"role": "user", "content": text}],
                                 max_tokens=TRANSLATION_MAX_TOKENS,
                                 output_config={"effort": "low", "format": TRANSLATION_FORMAT})
 
         if reply is None:
-            return None
+            return None, None
 
         try:
             data = json.loads(reply)
@@ -472,16 +484,16 @@ class Haiku:
         except (ValueError, KeyError, TypeError) as e:
             call["status"] = f"rejected: reply not usable ({e})"
             log.warning("   Haiku reply not usable (%s) — tried again next run", e)
-            return None
+            return None, None
 
         problem = translation_problem(text, english, arabic)
 
         if problem:
             call["status"] = f"rejected: {problem}"
             log.warning("   translation rejected (%s) — tried again next run", problem)
-            return None
+            return None, problem
 
-        return privacy.masked(english), privacy.masked(arabic)
+        return (privacy.masked(english), privacy.masked(arabic)), None
 
     def is_about(self, bank, caption):
         """Is this post really about the bank? (yes or no, why), or None: see _judge."""
@@ -522,12 +534,14 @@ class Haiku:
         with open(path, "rb") as f:
             image = base64.standard_b64encode(f.read()).decode("utf-8")
 
-        reply, _call = self._ask(
+        reply, call = self._ask(
             "scene_description", f"[image: {screenshot}]",
             output_config={"effort": "low"}, messages=[{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image}},
                 {"type": "text", "text": DESCRIBE_PROMPT.format(bank=bank)},
             ]}])
+
+        call["input"] = f"[image: {screenshot}]"   # a file's path, kept whole: a story's number isn't personal
 
         return privacy.masked(reply)
 
@@ -734,6 +748,13 @@ class TextTables:
 
         return missing
 
+    def rejected_too_often(self):
+        """The texts Haiku's translations were rejected for TRANSLATION_MAX_REJECTED times."""
+
+        return {r[0] for r in self.db.execute(
+            """SELECT input FROM llm_calls WHERE purpose = 'translation' AND status LIKE 'rejected%'
+               GROUP BY input HAVING COUNT(*) >= ?""", (TRANSLATION_MAX_REJECTED,))}
+
     def earlier_translation(self, source_hash):
         """(english, arabic, model) from an earlier translation of the same text, or None."""
 
@@ -772,11 +793,19 @@ class TextTables:
 
         translated = 0
 
-        if missing and self.haiku:
+        rejected = self.rejected_too_often()
 
-            log.info("Translating %d new text(s) with %s…", len(missing), config.HAIKU_MODEL)
+        todo = [h for h in missing if privacy.masked(missing[h]) not in rejected]
 
-            for source_hash, result in self.with_haiku(lambda h: self.haiku.translate(missing[h]), list(missing)):
+        if len(todo) < len(missing):
+            log.warning("   %d text(s) stay waiting: rejected %d times, not sent again.",
+                        len(missing) - len(todo), TRANSLATION_MAX_REJECTED)
+
+        if todo and self.haiku:
+
+            log.info("Translating %d new text(s) with %s…", len(todo), config.HAIKU_MODEL)
+
+            for source_hash, result in self.with_haiku(lambda h: self.haiku.translate(missing[h]), todo):
 
                 if result:
                     self.apply(source_hash, *result, config.HAIKU_MODEL)

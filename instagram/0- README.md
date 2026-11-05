@@ -98,7 +98,7 @@ instagram/
 │   ├── instagram_data.xlsx             ← OPEN THIS: all the data in one Excel file, updated every run
 │   ├── reviews/                        ← translation review sheets (for an Arabic speaker)
 │   ├── media/<bank>/<shortcode>/       ← downloaded images and videos (+ scenes/: video screenshots)
-│   ├── raw/                            ← exactly what Instagram sent (browser)
+│   ├── raw/                            ← exactly what Instagram sent (browser), compressed
 │   └── logs/                           ← run logs + screenshots of failures
 │
 ├── 9- docs/                            ← background guides

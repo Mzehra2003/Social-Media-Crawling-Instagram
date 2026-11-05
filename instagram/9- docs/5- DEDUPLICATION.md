@@ -46,8 +46,9 @@ A bank sometimes publishes the same creative again as a new post. Instagram give
 A post is a repost when **the same bank** posts **the same caption** with **the same picture**:
 - **Caption:** compared after normalising (spacing, Arabic spelling variants, invisible characters). Captions under 20 characters are too generic to compare.
 - **Picture:** each image, and each video's frame at one second, gets a 64-bit fingerprint (`media.picture_hash`). Two pictures match when at most 6 of the 64 bits differ, which allows for resizing and re-compression.
+- **Stories:** a story has no caption to compare, so the text read in its picture takes the caption's place. Picture alone isn't enough, because different videos can open on the same frame.
 
-Caption alone is not enough. ADIB's weekly Friday greeting reuses the same caption with a new picture each week; those are different posts and stay separate. In the current data, one repost was found: an Emirates NBD "Sustainable Deposit" reel published twice, with an identical picture.
+Caption alone is not enough. ADIB's weekly Friday greeting reuses the same caption with a new picture each week; those are different posts and stay separate. On 2026-11-05, 7 were linked, among them an Emirates NBD "Sustainable Deposit" reel published twice and 4 repeated stories.
 
 ## A bank's own post found again as a "post by others"
 
@@ -59,6 +60,29 @@ A collaboration post (for example a bank co-publishing with Forbes Middle East) 
 
 A post that names two banks is one row per bank in `mentions`, and its page is visited once. A comment on it that names both is one row per bank in `mention_comments`. A post recorded in `mentions_not_about` is not saved in `mentions` again when a later search finds it.
 
+## Exact repeats
+
+Natural keys can't catch a record that arrives under a second ID. So after collecting, before the analysis reads anything, `integrity.remove_exact_repeats()` compares the records in `posts`, `comments`, `mentions`, `mention_comments` and `mentions_not_about`. Records the same in every column except their ID become one, along with the rows that depend on them, and the run summary lists what was removed. On 2026-11-05 it found none.
+
+These stay, because they are separate records with a real difference:
+
+| Looks repeated | Why it stays |
+|---|---|
+| Two posts with the same numbers or labels (`engagement`, `intel`, `comment_insights`, `mention_insights`) | Separate posts, each with its own history |
+| The same piece of text across runs (`text_en`, `text_ar`) | One row per run is the table's design, and each row holds that run's numbers |
+| The same words from one person at different times | Separate comments, often campaign or contest entries |
+| The same words from different people ("Debit card") | Separate customers |
+| The same caption on different posts | Separate posts with their own dates and likes. Reposts are linked, as above |
+
+Media rows aren't compared, because each names its own stored file.
+
+## Repeated work
+
+- **Translations:** a text already translated is reused by its fingerprint (`source_hash`), so the same text is never sent twice.
+- **Rejected translations:** the next try is told what was wrong. A text rejected 10 times stays waiting and isn't sent again.
+- **Media files:** a file already stored isn't downloaded again.
+- **Raw responses:** stored compressed (`.json.gz`), which took them from 132.6 MB to 20.9 MB with every byte kept.
+
 ## Checked on every run
 
 At the end of every run, `3- main.py` runs a data check (`pipeline/integrity.py`) and writes the result to the run summary:
@@ -68,6 +92,8 @@ At the end of every run, `3- main.py` runs a data check (`pipeline/integrity.py`
 - **No post stored both as a bank's own post and as a post by others.**
 
 A run with no problems reports `✅ Data check: no duplicates, no loose rows.` Anything else is listed by name, in the run where it appears.
+
+The next line reports what repeats in the content, so a change shows up: for example `Repeated content: 147 of 2174 text rows unchanged since the run before, 0 texts translated twice, 7 reposts linked.`
 
 ## Older databases
 
@@ -82,20 +108,25 @@ A database created before these rules is upgraded automatically the first time i
 - the repost rule (same picture linked; weekly caption with a new picture, and another bank's post, not linked);
 - the picture fingerprint surviving a resize;
 - an old database being upgraded, after which the database itself refuses a duplicate;
-- the data check reporting a loose row.
+- the data check reporting a loose row;
+- identical records under different IDs becoming one, and a comment or reading that merely looks alike staying;
+- a repeated story being linked, and one with different text not;
+- a rejected translation's next try being told why, and a text rejected too often not being sent again.
+
+The exact-repeat check was also run on a copy of the live database before going live: nothing removed, data check clean.
 
 ## Production notes
 
 - **PostgreSQL:** the keys and `ON CONFLICT` statements carry over unchanged. The post transaction becomes `SELECT … FOR UPDATE` inside a transaction.
 - **Many workers:** safe as they are, because uniqueness is enforced by the database and every write is atomic.
-- **Growth of the snapshot tables:** `text_en` / `text_ar` grow by one snapshot per run (about 1,800 rows per run for 5 banks today). See [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md) for the retention option.
+- **Growth of the snapshot tables:** `text_en` / `text_ar` grow by one snapshot per run (2,174 rows per run for 5 banks on 2026-11-05). See [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md) for the retention option.
 
 ## Where it lives
 
 | What | File |
 |---|---|
 | Keys, atomic writes, upgrade of older databases | `pipeline/store.py` |
-| Data check on every run | `pipeline/integrity.py`, called by `3- main.py` |
+| Data check, exact repeats, repeated-content line | `pipeline/integrity.py`, called by `3- main.py` |
 | Picture fingerprints | `6- analysis/3- code/1- read_media.py` |
 | Repost links | `6- analysis/3- code/3- extract_intel.py` |
 | Reports counting reposts once | `6- analysis/3- code/4- bank_reports.py` |

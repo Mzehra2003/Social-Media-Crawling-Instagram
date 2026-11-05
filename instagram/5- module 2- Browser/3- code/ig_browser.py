@@ -24,6 +24,7 @@
 # =========================================================
 import argparse
 import asyncio
+import gzip
 import json
 import logging
 import os
@@ -911,13 +912,13 @@ class BrowserCollector:
         return records
 
     def _save_raw(self, bank, task, captured):
-        """Keep exactly what Instagram sent (8- data/raw/browser/<bank>/<date>/)."""
+        """Keep exactly what Instagram sent, compressed (8- data/raw/browser/<bank>/<date>/)."""
 
         raw_folder = os.path.join(config.RAW_DIR, "browser", bank["id"], datetime.now().strftime("%Y_%m_%d"))
 
         os.makedirs(raw_folder, exist_ok=True)
 
-        with open(os.path.join(raw_folder, f"{task}_{datetime.now():%H%M%S}.json"), "w", encoding="utf-8") as f:
+        with gzip.open(os.path.join(raw_folder, f"{task}_{datetime.now():%H%M%S}.json.gz"), "wt", encoding="utf-8") as f:
             json.dump(captured, f, ensure_ascii=False)
 
     async def _debug_screenshot(self, page, bank, task):

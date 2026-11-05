@@ -102,6 +102,15 @@ An audit of the database showed that most tables were already protected by uniqu
 - **Meta's confirmation request:** Meta asked the account holder to confirm their identity after detecting unusual activity. Once confirmed, the API responded normally again. Remaining catch-up visits moved to the daily runs, within the limit of 50 per run.
 - **Code and docs:** the Excel export split into one function per sheet (every cell compared before and after), and [7- FEATURES.md](7-%20FEATURES.md) added: what each feature does, why, its purpose and how it's proven.
 
+### 2026-11-05 — First run started by the schedule; repeated content
+
+- **First scheduled run:** started by itself at 09:00 UAE and went through the whole pipeline in 96 minutes: collecting 24, images and videos 57, text tables 14, the rest 1. All five banks collected, with no duplicates and no loose rows. Two comment visits failed, on a post Instagram no longer shows.
+- **Exact repeats:** records identical in everything but their ID are reduced to one after collecting. None were found.
+- **Repeated stories** are now linked, using the text in the picture in place of a caption.
+- **Rejected translations:** the next try is told what was wrong, and a text rejected 10 times isn't sent again.
+- **Run summary:** now records the runtime of each stage and what repeats in the content.
+- **Raw responses** are stored compressed, with every byte kept.
+
 ---
 
 ## Key decisions

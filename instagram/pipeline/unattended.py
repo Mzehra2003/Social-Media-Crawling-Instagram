@@ -8,6 +8,7 @@
 #   alert(lines)       a message to the team when a run needs attention (optional webhook)
 #   backup_database()  a copy of the database after every run, newest BACKUPS_KEPT kept
 #   delete_old_files() logs and failure screenshots older than LOGS_KEPT_DAYS deleted
+#   runtime_line()     how long the run and each of its stages took
 # Every step here is best-effort: a problem is reported, never allowed to stop a run.
 #
 #   install_schedule() the daily run on this machine, with the operating system's own
@@ -269,6 +270,17 @@ def backup_database():
 
     except (OSError, sqlite3.Error) as e:
         print(f"⚠️  Database backup failed ({e}).", flush=True)
+
+
+def runtime_line(marks):
+    """marks: [(stage name, when it started), …, ("end", when the run ended)]. One line for the run summary."""
+
+    def minutes(start, end):
+        return f"{round((end - start).total_seconds() / 60)} min"
+
+    stages = ", ".join(f"{name} {minutes(start, end)}" for (name, start), (_, end) in zip(marks, marks[1:]))
+
+    return f"Runtime: {minutes(marks[0][1], marks[-1][1])} in total ({stages})."
 
 
 def delete_old_files():

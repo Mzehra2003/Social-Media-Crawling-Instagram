@@ -23,7 +23,7 @@
 #                       keyword rules, seconds; checked against hand-checked examples
 #   4- bank_reports.py  one report per bank + a cross-bank overview (8- data/reports/<date>/)
 #
-# DATA CHECK — confirms no duplicates and no loose rows (pipeline/integrity.py)
+# DATA CHECK — confirms no duplicates and no loose rows, and removes exact repeats (pipeline/integrity.py)
 # EXCEL — everything in one file, 8- data/instagram_data.xlsx (rewritten every run)
 # AFTER THE RUN (pipeline/unattended.py) — a database backup, old logs removed, and a
 #   message to the team if anything needs attention. One run at a time (a run lock),
@@ -291,6 +291,8 @@ def run(env):
 
     problems = []   # collectors that stopped: listed under "Needs attention" in the run summary
 
+    marks = [("collecting", datetime.now(timezone.utc))]   # when each stage started, for the runtime line
+
     # ---- 1. both collectors at the same time ----
     print("\n========== Collecting: Module 1 (API) + Module 2 (browser), together ==========", flush=True)
 
@@ -329,6 +331,11 @@ def run(env):
     # ---- 3. summary ----
     attention = run_summary(started_at, problems)
 
+    # ---- records that are the same in everything but their ID, before the analysis reads them ----
+    remove_exact_repeats()
+
+    marks.append(("images and videos", datetime.now(timezone.utc)))
+
     # ---- analysis 1: text in new images; new videos → scenes + speech ----
     if importlib.util.find_spec("easyocr"):
         print("\n========== Analysis 1/4: images, video scenes + speech ==========", flush=True)
@@ -336,9 +343,13 @@ def run(env):
     else:
         print("\nℹ️  EasyOCR not installed — skipping images and videos (see instagram/6- analysis/2- SETUP.md).")
 
+    marks.append(("text tables", datetime.now(timezone.utc)))
+
     # ---- analysis 2: this run's text in English + Arabic (Haiku translates) ----
     print("\n========== Analysis 2/4: English + Arabic text tables ==========", flush=True)
     wait_for(start(config.TEXT_TABLES_SCRIPT, env, "--since", started_at), config.ANALYSIS_STEP_LIMIT_HOURS)
+
+    marks.append(("intel, reports, data check, Excel", datetime.now(timezone.utc)))
 
     # ---- analysis 3: intel per post/story + comment insights (rules, seconds) ----
     print("\n========== Analysis 3/4: intel and comment insights ==========", flush=True)
@@ -354,7 +365,26 @@ def run(env):
     # ---- everything in one Excel file: 8- data/instagram_data.xlsx ----
     wait_for(start(config.EXPORT_SCRIPT, env), config.ANALYSIS_STEP_LIMIT_HOURS)
 
+    marks.append(("end", datetime.now(timezone.utc)))
+
+    write_to_summary_log(unattended.runtime_line(marks))
+
     return needs_human, attention, all(code == 0 for code in codes)
+
+
+def remove_exact_repeats():
+    """Keep one of any records identical in everything but their ID; the run summary lists what went."""
+
+    store = Store()
+
+    removed = integrity.remove_exact_repeats(store.db)
+
+    store.close()
+
+    if removed:
+        text = "Exact repeats removed: " + ", ".join(f"{count} in {table}" for table, count in removed.items())
+        print(text, flush=True)
+        write_to_summary_log(text)
 
 
 def data_check():
@@ -364,14 +394,16 @@ def data_check():
 
     found = integrity.problems(store.db)
 
+    repeated = integrity.repeated_content(store.db)
+
     store.close()
 
     text = ("✅ Data check: no duplicates, no loose rows." if not found
             else "⚠️  Data check found problems:\n" + "\n".join(f"  • {p}" for p in found))
 
-    print("\n" + text, flush=True)
+    print("\n" + text + "\n" + repeated, flush=True)
 
-    write_to_summary_log(text)
+    write_to_summary_log(text + "\n" + repeated)
 
     return [f"Data check: {p}" for p in found]
 

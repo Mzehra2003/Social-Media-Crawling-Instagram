@@ -620,6 +620,34 @@ dedup.db.execute("INSERT INTO media (shortcode, position, type) VALUES ('GHOST',
 check("data check: a loose row is reported", integrity.problems(dedup.db) == ["1 media without its post"])
 dedup.close()
 
+repeats = Store(os.path.join(TMP, "repeats.db"))
+for code in ("SAME1", "SAME2", "OTHER"):
+    repeats.db.execute("""INSERT INTO posts (shortcode, bank_id, kind, caption, posted_at_utc) VALUES (?, 'adcb', 'image', ?, '2026-11-01')""",
+                       (code, "Different" if code == "OTHER" else "Identical"))
+    repeats.db.execute("INSERT INTO media (shortcode, position, type) VALUES (?, 0, 'image')", (code,))
+    repeats.db.execute("""INSERT INTO engagement (shortcode, collected_at_utc, run_id, source, likes) VALUES (?, '2026-11-02', 'r1', 'api', 5)""", (code,))
+    repeats.db.execute("""INSERT INTO comments (comment_id, shortcode, bank_id, username, text, created_at_utc) VALUES (?, 'OTHER', 'adcb', 'u', 'Same words', ?)""",
+                       (code, "2026-11-01" if code != "OTHER" else "2026-11-02"))
+removed = integrity.remove_exact_repeats(repeats.db)
+left = lambda table: repeats.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+check("exact repeats: identical records under different IDs become one, with what depends on them",
+      removed == {"posts": 1, "comments": 1} and (left("posts"), left("media"), left("engagement"), left("comments")) == (2, 2, 2, 2))
+check("exact repeats: a comment with the same words at another time stays, and so do readings with the same numbers",
+      repeats.db.execute("SELECT COUNT(*) FROM comments WHERE text = 'Same words'").fetchone()[0] == 2
+      and repeats.db.execute("SELECT COUNT(*) FROM engagement WHERE likes = 5").fetchone()[0] == 2)
+check("exact repeats: nothing further to remove, and the data check is clean",
+      integrity.remove_exact_repeats(repeats.db) == {} and integrity.problems(repeats.db) == [])
+check("repeated content: one line for the run summary",
+      integrity.repeated_content(repeats.db).startswith("Repeated content: 0 of 0 text rows"))
+repeats.close()
+
+from pipeline import unattended  # noqa: E402
+
+moment = lambda minute: datetime(2026, 11, 5, 9, minute, tzinfo=timezone.utc)
+check("runtime: the total and each stage, for the run summary",
+      unattended.runtime_line([("collecting", moment(0)), ("text tables", moment(24)), ("end", moment(36))])
+      == "Runtime: 36 min in total (collecting 24 min, text tables 12 min).")
+
 # databases from before run ids: repeated readings from one run collapse, then the key is enforced
 OLD_DB = os.path.join(TMP, "old.db")
 old = sqlite3.connect(OLD_DB)

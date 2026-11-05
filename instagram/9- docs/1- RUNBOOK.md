@@ -124,7 +124,7 @@ Every run of `3- main.py` writes **`instagram/8- data/instagram_data.xlsx`**: al
 |---|---|
 | `instagram/8- data/intel.db` | The database (tables: `posts`, `media`, `engagement`, `comments`, `mentions`, `runs`, plus the analysis tables; see [../0- README.md](../0-%20README.md#the-database)) |
 | `instagram/8- data/media/<bank>/<shortcode>/` | Images (`image_N.jpg`) and videos (`video_N.mp4`) |
-| `instagram/8- data/raw/browser/<bank>/<date>/` | Exactly what Instagram sent to the browser (for debugging and re-parsing) |
+| `instagram/8- data/raw/browser/<bank>/<date>/` | Exactly what Instagram sent to the browser, compressed (`.json.gz`), for debugging and re-parsing |
 | `instagram/8- data/logs/api_<date>.log`, `browser_<date>.log` | Run logs |
 | `instagram/8- data/logs/*.png` | Screenshots taken when a collection found nothing |
 | `instagram/8- data/instagram_data.xlsx` | All the data in one Excel file, rewritten at the end of every run |
@@ -144,6 +144,9 @@ Logs and screenshots older than 90 days are deleted automatically (`LOGS_KEPT_DA
 | `Comments <post>` → `69 comments (69 new, 1 by the bank)` | Comment text collected for that post | — |
 | `Reference examples: 41/41 correct` | The keyword rules still give the hand-checked answers | If below N/N: the log lists what went wrong; fix the keywords (see [6- analysis/1- README.md](../6-%20analysis/1-%20README.md)) |
 | `✅ Data check: no duplicates, no loose rows.` | The end of every run: every record is stored exactly once ([5- DEDUPLICATION.md](5-%20DEDUPLICATION.md)) | — |
+| `Repeated content: N of N text rows unchanged …` | What repeats in the content this run ([5- DEDUPLICATION.md](5-%20DEDUPLICATION.md)) | A figure far from the usual: look at what changed |
+| `Exact repeats removed: N in …` | Records identical in everything but their ID were reduced to one | Normally absent. If it appears often, report it with the log |
+| `Runtime: N min in total (…)` | How long the run and each stage took (2026-11-05: 96 minutes) | A stage far longer than usual: check that stage's log |
 | `⚠️ Data check found problems: …` | A duplicate key or a loose row was found; each problem is named | Report it with the log; the data itself is kept, nothing is deleted automatically |
 | `Text tables: N piece(s) saved … translations: N new, N reused, N waiting` | This run's text saved in `text_en` + `text_ar`; "waiting" = no translation yet | If "waiting" and "no ANTHROPIC_API_KEY": add the key (see [6- analysis/2- SETUP.md](../6-%20analysis/2-%20SETUP.md)) |
 | `Haiku key rejected` | The Anthropic key in `instagram/.env` is wrong or no longer active | Fix the key in the Anthropic Console; the next run fills in what's missing |

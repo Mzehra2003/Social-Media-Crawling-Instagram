@@ -502,11 +502,12 @@ REPOST_MIN_CAPTION = 20          # captions shorter than this are too generic to
 REPOST_MAX_DIFFERENCE = 6        # picture fingerprints differing in at most 6 of 64 bits = same picture
 
 
-def repost_links(posts, picture_hashes):
+def repost_links(posts, picture_hashes, picture_texts=None):
     """
     {shortcode: the earlier post it repeats}. A post is a repost when the SAME bank posted the
     SAME caption with the SAME picture before. Same caption alone isn't enough: a weekly
     greeting reuses its caption with a new picture each time, and those are separate posts.
+    With no caption to compare (stories), the text read in the picture takes its place.
     Reposts are kept (each has its own likes and comments) — they're only linked, so reports
     count the campaign once.
     """
@@ -516,6 +517,9 @@ def repost_links(posts, picture_hashes):
     for post in sorted(posts, key=lambda p: p["posted_at_utc"] or ""):
 
         caption = " ".join(normalise(post["caption"] or "").split())
+
+        if len(caption) < REPOST_MIN_CAPTION:
+            caption = " ".join(normalise((picture_texts or {}).get(post["shortcode"]) or "").split())
 
         fingerprint = picture_hashes.get(post["shortcode"])
 
@@ -551,7 +555,8 @@ def run(store, keywords=None):
     posts = [dict(r) for r in store.db.execute("SELECT * FROM posts")]
 
     reposts = repost_links(posts, dict(store.db.execute(
-        "SELECT shortcode, picture_hash FROM media WHERE position = 0 AND picture_hash != ''")))
+        "SELECT shortcode, picture_hash FROM media WHERE position = 0 AND picture_hash != ''")), dict(store.db.execute(
+        "SELECT shortcode, text FROM media_text WHERE position = 0")))
 
     store.db.execute("DELETE FROM intel")
 

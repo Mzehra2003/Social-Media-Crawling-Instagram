@@ -454,6 +454,13 @@ check("LLM log: a rejected translation isn't used; each try is its own row, with
       haiku.translate("Apply for the new card today please") is None and len(haiku.calls) == 2
       and haiku.calls[0]["call_id"] != haiku.calls[1]["call_id"] and haiku.calls[0]["status"].startswith("rejected"))
 
+long_text = "This frame announces the key dates for the trading period of new shares, with the logo at the top"
+haiku = real_haiku([FakeReply(json.dumps({"english": "Key dates", "arabic": "تواريخ"})),
+                   FakeReply(json.dumps({"english": long_text, "arabic": "يعلن هذا الإطار عن التواريخ المهمة لفترة تداول الأسهم الجديدة مع وجود الشعار في الأعلى"}))])
+check("a rejected translation: the next try is told what was wrong",
+      haiku.translate(long_text) is not None and "rejected" not in haiku.client.requests[0]["system"]
+      and "rejected" in haiku.client.requests[1]["system"])
+
 haiku = real_haiku([anthropic.APIConnectionError(request=httpx.Request("POST", "http://x"))] * 2)
 check("LLM log: a failed call is logged too", haiku.translate("Apply today") is None
       and haiku.calls[0]["status"].startswith("failed") and haiku.calls[0]["cost_usd"] is None)
@@ -471,6 +478,12 @@ check("comment check: the question reaches Haiku with the post for context, numb
 haiku = real_haiku([FakeReply("not json")])
 check("relevance: an unusable answer leaves the post to be checked next run", haiku.is_about("ADCB", "ADCB card") is None)
 haiku = real_haiku([FakeReply("A card ad. Text on screen: 050 123 4567")])
+os.makedirs(os.path.join(TMP, "story_4021324039766275336"), exist_ok=True)
+cv2.imwrite(os.path.join(TMP, "story_4021324039766275336", "s.jpg"), np.zeros((20, 20, 3), np.uint8))
+story_haiku = real_haiku([FakeReply("A card ad.")])
+story_haiku.describe(os.path.join("story_4021324039766275336", "s.jpg"), "ADCB")
+check("LLM log: a story's file path is logged whole, so each screenshot can be told apart",
+      "story_4021324039766275336" in story_haiku.calls[0]["input"])
 check("LLM log: a scene description is masked, and logged by its image file",
       haiku.describe("shot.jpg", "ADCB") == "A card ad. Text on screen: [masked phone]"
       and haiku.calls[0]["input"] == "[image: shot.jpg]" and haiku.calls[0]["purpose"] == "scene_description"
@@ -485,6 +498,17 @@ rows = log_store.db.execute("SELECT * FROM llm_calls").fetchall()
 check("LLM log: saved in the llm_calls table, nothing left waiting",
       len(rows) == 1 and rows[0]["cost_usd"] > 0 and haiku.calls == [])
 check("LLM log: the data check covers it", "llm_calls" in integrity.UNIQUE_KEYS and integrity.problems(log_store.db) == [])
+
+given_up_store = Store(os.path.join(TMP, "given_up.db"))
+given_up_store.upsert({"shortcode": "G1", "bank_id": "adcb", "kind": "image", "source": "api", "posted_at_utc": now,
+                       "caption": "Apply for the new card today", "media": []})
+for n in range(tt.TRANSLATION_MAX_REJECTED):
+    given_up_store.db.execute("INSERT INTO llm_calls (call_id, purpose, input, status) VALUES (?, 'translation', ?, 'rejected: test')",
+                              (f"c{n}", "Apply for the new card today"))
+haiku = real_haiku([])
+tt.TextTables(given_up_store, haiku).run("2020-01-01T00:00:00+00:00")
+check("a text rejected too often isn't sent again, and stays waiting",
+      haiku.calls == [] and given_up_store.db.execute("SELECT COUNT(*) FROM text_ar WHERE text_ar IS NULL").fetchone()[0] == 1)
 
 config.LLM_BATCH = 1
 stop_store = Store(os.path.join(TMP, "stop.db"))
@@ -556,6 +580,12 @@ fingerprints = {"A": "ff00ff00ff00ff00", "B": "ff00ff00ff00ff01", "C": "0f0f0f0f
 check("reposts: same bank + same caption + same picture is linked to the earlier post; "
       "a weekly caption with a new picture or another bank's post is not",
       ei.repost_links(posts_for_reposts, fingerprints) == {"B": "A"})
+stories = [{"shortcode": s, "bank_id": b, "caption": None, "posted_at_utc": d} for s, b, d in (
+    ("S1", "adib", "2026-10-08"), ("S2", "adib", "2026-10-09"), ("S3", "adib", "2026-10-10"), ("S4", "adib", "2026-10-11"))]
+story_pictures = {"S1": "ff00ff00ff00ff00", "S2": "ff00ff00ff00ff00", "S3": "ff00ff00ff00ff00", "S4": "ff00ff00ff00ff00"}
+offer = "Get 5% cashback with your new card today"
+check("reposts: a story with the same picture and the same text in it is linked; a different text, or none, is not",
+      ei.repost_links(stories, story_pictures, {"S1": offer, "S2": offer, "S3": "Another offer entirely, for students"}) == {"S2": "S1"})
 
 check("every result explains itself (evidence)", "cashback" in youth["evidence"]["campaign_types"]["promotion / offer"])
 

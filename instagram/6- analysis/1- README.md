@@ -85,7 +85,7 @@ The Excel export shows the text as **"Text in images/video"** next to each capti
 | `bank_version` | **The bank's own version.** Banks often write a caption twice, an English part and an Arabic part. Those are split, and each table gets the bank's own words, with no translation. Only for the bank's own text, and only when the two parts are of similar length. |
 | `translated` | Translated by **Haiku** (`translation_model`): Arabic → English for `text_en`, English → Arabic for `text_ar`; text mixing both languages within lines is translated into both. |
 
-**Hard rule on every translation:** before a translation is stored, it is checked automatically. Each side must really be in its language (not left untranslated or copied), and neither side may be much shorter than the other (nothing dropped). A translation that fails isn't stored: the text stays waiting and is tried again next run, and the log says why it was rejected.
+**Hard rule on every translation:** before a translation is stored, it is checked automatically. Each side must really be in its language (not left untranslated or copied), and neither side may be much shorter than the other (nothing dropped). A translation that fails isn't stored: the text stays waiting and is tried again next run, and the log says why it was rejected. The next try is told what was wrong, and a text rejected 10 times stays waiting instead of being sent again.
 
 **Personal numbers masked:** IBANs, Emirates IDs, phone, card and account numbers become `[masked phone]` and so on (`pipeline/privacy.py`), before anything is stored in these tables and before any text is sent to the LLM. `masked_items` counts them per row. The collected data keeps the original. The Excel file and reports are masked too.
 

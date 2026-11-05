@@ -56,6 +56,8 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 - **One browser visit per post**, at 2 days old and again at 7 days, up to 200 comments per post (the bank's own replies are always kept, and real comments go ahead of ones that only tag a friend). Giveaway posts with thousands of comments are therefore sampled.
 - After a gap or on a first run, more posts are due than one run's visit limit allows, so **the rest carries over** to the next run. Posts older than the first run, and the 14 days of history it collected, are not visited.
 - **Instagram's format can change.** On 2026-11-04 it renamed the block holding comments; the visits were reported as failed under **Needs attention**, and the collector now reads both names. A post that returns no comments is given up on after 3 visits.
+- **Comment visits take time to catch up.** Each run allows 50 page visits in all, and about 30 went to comments on 2026-11-05. About 60 posts were due after that run, and new posts join them daily. The newest posts are visited first.
+- **The same person can repeat a comment**, such as a contest entry written several times. Each is a separate comment with its own time, so all count: 156 such repeats on 2026-11-05.
 - **Instagram has no comment search.** A comment that tags or names a bank can only be found on a post the crawler opens: the bank's own posts and the posts by others it has collected. A comment on any other post isn't reachable.
 - Stored **with usernames** (personal data), to be filtered or anonymised later if required (see [4- PRODUCTION_ROADMAP.md](4-%20PRODUCTION_ROADMAP.md)).
 
@@ -76,6 +78,7 @@ For videos with **licensed or Instagram-library music** (very common in bank ree
 ## 7. Analysis
 
 - **Text in images and videos** is read with OCR (Arabic + English). Decorative graphics produce misreads, so low-confidence lines are kept out of the stored text but saved for checking.
+- **Translations:** a text that keeps failing the hard rule stays without its second language after 10 rejections. These are mostly lists of company names or misread image text. The run log counts what is waiting.
 - **Video scenes:** at most 15 moments are read per video, spread across the whole video, so very busy videos can have more scenes than are captured. Reading is slow on a laptop: about 4 to 13 minutes per video including speech, and a laptop that sleeps pauses it, so a first run over many videos takes hours. Reading stops after 2 hours per run, newest first, and the rest carries over.
 - **Speech on stories isn't read** (`READ_STORY_SPEECH` in `config.py`): something said only in a story isn't captured; its scenes and on-screen text are.
 - **Speech-to-text** (Whisper `small`, local) works well on English and formal Arabic, but is rough on **Gulf dialect** and on English terms inside Arabic speech (e.g. "Budgeting Tool" heard as "Pudgeting Tool"). In the first 69 videos, 25 had speech. A bigger model (`WHISPER_MODEL` in `config.py`) is more accurate but slower. Music-only videos, videos with no sound track, filler words Whisper "hears" in music and unclear-language noise are stored as no speech, by fixed rules (see [6- analysis/1- README.md](../6-%20analysis/1-%20README.md)). A file that can't be read is marked `unreadable` with the reason instead of stopping the run.

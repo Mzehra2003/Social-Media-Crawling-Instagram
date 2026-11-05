@@ -82,6 +82,7 @@ Rules come first because they are instant, need no outside service, and every de
 - **Coverage:** the first test of the name searches found 310 posts about the banks that hashtag search had not reached.
 - **Rules:** replayed on all stored search results before going live. 27 hand-checked real posts in `6- analysis/4- check_examples.yaml`, 13 of them noise, are re-run with the tests.
 - **Haiku, by hand on 2026-11-04:** in a sample of 60 kept posts all were on topic. A sample of 60 rejected posts showed about 7 were too strict, which led to a broader prompt that brought back 19 posts. About 46 of 50 kept comments and about 34 of 35 set-aside comments were judged correct.
+- **Run of 2026-11-05:** 54 confirmed and 30 set aside. All 30 were read by hand: nearly all were right (other countries, shop adverts, lists of banks). Sponsored events were the borderline case, with a post about an ADIB Cup match set aside while another about its fixtures was kept.
 - **Limits:** relevance is a judgement call, so expect occasional borderline cases. Instagram's search shows top posts rather than every post, so this is a strong sample rather than a full count. A bank named only inside a picture or video isn't recognised ([Known limitations](2-%20KNOWN_LIMITATIONS.md#5-posts-by-others)).
 
 ## Understanding media
@@ -109,10 +110,10 @@ Rules come first because they are instant, need no outside service, and every de
 
 ### English and Arabic tables
 - **What:** `text_en` and `text_ar` hold every piece of text in each language, one row per piece, with a snapshot per run of everything that run saw. Excel shows the latest snapshot, and the database keeps them all. Each row states where its text comes from: as written, the bank's own version, or translated.
-- **Why Haiku:** local translation is weak on Gulf Arabic and banking terms. A glossary fixes known terms, and a hard rule rejects a translation that drops text or stays in the wrong language.
+- **Why Haiku:** local translation is weak on Gulf Arabic and banking terms. A glossary fixes known terms, and a hard rule rejects a translation that drops text or stays in the wrong language. The next try is told what was wrong, and a text rejected 10 times stays waiting instead of being sent again.
 - **Why snapshots:** the numbers beside each text are as they stood at that run, so history is preserved.
 - **Purpose:** one searchable text base in both languages.
-- **Proven by:** `test_analysis.py`; a review sheet (`--review`) for an Arabic speaker to mark. Their marks decide whether Haiku stays.
+- **Proven by:** `test_analysis.py`; a review sheet (`--review`) for an Arabic speaker to mark. Their marks decide whether Haiku stays. In the run of 2026-11-05, every row had its English and 2,159 of 2,174 had their Arabic. Telling the next try what was wrong then translated 15 of the 19 texts still waiting, on a copy of the database.
 
 ### Metadata beside the text
 - **What:** every text row carries its link, numbers at that run and its stored image, video or screenshot. Excel shows these as plain columns and click-through links.
@@ -123,8 +124,9 @@ Rules come first because they are instant, need no outside service, and every de
 ## Trust and control
 
 ### Deduplication
-- **What:** every table has a key built from Instagram's own IDs, and the database itself refuses a second row. Reposts are kept but linked, so reports count them once.
+- **What:** every table has a key built from Instagram's own IDs, and the database itself refuses a second row. Reposts are kept but linked, so reports count them once. Records identical in everything but their ID are reduced to one after collecting.
 - **Why the database:** code can have bugs; a unique key can't be bypassed. Writes are atomic, so two collectors can't race.
+- **Why not more:** two posts with the same numbers or labels are still two posts, and one row per piece per run is the design of the text tables. Removing only exact repeats loses nothing.
 - **Purpose:** every number can be trusted, however often data is collected.
 - **Proven by:** a data check after every run, and tests with two collectors writing at once. Full explanation: [5- DEDUPLICATION.md](5-%20DEDUPLICATION.md).
 
@@ -142,7 +144,7 @@ Rules come first because they are instant, need no outside service, and every de
 - **Proven by:** IDs unique across all calls; the recorded total matches a recalculation from the tokens.
 
 ### Data check
-- **What:** after every run, `pipeline/integrity.py` confirms no key is stored twice and no row has lost its parent.
+- **What:** after every run, `pipeline/integrity.py` confirms no key is stored twice and no row has lost its parent, and reports what repeats in the content.
 - **Why:** a problem should surface in the run where it appears.
 - **Purpose:** the team finds out from the system, not from a wrong report.
 - **Proven by:** `test_offline.py`, which plants a loose row and expects it reported; clean across all 14 tables on 2026-11-04.
@@ -165,10 +167,11 @@ Rules come first because they are instant, need no outside service, and every de
   - 3 crashes in a day stop that day's attempts and alert the team;
   - a login check is never retried until the next day;
   - a database backup after every run;
-  - `--status` shows the state at any time.
+  - `--status` shows the state at any time;
+  - the run summary records how long the run and each stage took.
 - **Limits:** a machine that stays off all day can't run, and stories that expire meanwhile are lost. The team is told about a gap of over 26 hours, and `HEARTBEAT_URL` lets an outside monitor report a machine that is off.
 - **Purpose:** the data has no gaps, without anyone having to remember.
-- **Proven by:** `test_offline.py` simulates each case. On 2026-11-04 both tasks were registered with Windows Task Scheduler and fired: during a run in progress the task stopped cleanly, and with the day's run done it exited at once.
+- **Proven by:** `test_offline.py` simulates each case. On 2026-11-04 both tasks were registered with Windows Task Scheduler and fired: during a run in progress the task stopped cleanly, and with the day's run done it exited at once. On 2026-11-05 the schedule started the first run by itself at 09:00 UAE, and it went through the whole pipeline in 96 minutes.
 
 ### One Excel file
 - **What:** `8- data/instagram_data.xlsx`, rewritten at the end of every run, with ten sheets.
