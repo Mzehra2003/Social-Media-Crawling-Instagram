@@ -152,6 +152,8 @@ def run_summary(started_at, problems):
 
     attention = list(problems)
 
+    not_shown = 0   # comment visits where Instagram counts comments but showed none: no action possible, so not an alert
+
     header = (f"{'Bank':<27}{'API':<12}{'Browser':<12}{'Stories':<10}{'Comments':<11}{'Mentions':<10}"
               f"{'New posts':<11}{'New stories':<13}Result")
 
@@ -172,6 +174,7 @@ def run_summary(started_at, problems):
                 comment_posts += 1
                 comment_count += r["items_found"] or 0
                 comment_failed += 0 if r["ok"] else 1
+                not_shown += 1 if r["ok"] and not r["items_found"] and not r["error"] else 0
             else:
                 runs[(r["collector"], r["task"])] = r   # later runs of a task overwrite earlier ones
 
@@ -224,6 +227,8 @@ def run_summary(started_at, problems):
     lines += ["-" * len(header),
               "Comments = comments collected (posts visited). Mentions = candidate posts by others found (the analysis sets noise aside). "
               "Visit cap / skipped items carry over to the next run.",
+              f"Comments not shown by Instagram: {not_shown} post(s) counted comments but showed none (visited again, up to "
+              f"{config.COMMENT_VISIT_ATTEMPTS} visits).",
               "Needs attention:" if attention else "Needs attention: nothing"]
 
     lines += [f"  • {a}" for a in attention]

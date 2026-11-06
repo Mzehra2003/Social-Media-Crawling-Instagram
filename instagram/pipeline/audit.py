@@ -19,7 +19,7 @@ MAX_WAITING_SHARE = 0.01   # more text than this without its second language nee
 
 MAX_UNCHECKED_POSTS = 10   # more posts by others than this without Haiku's answer needs attention
 
-NOT_A_FAILURE = ("VisitBudgetSpent", "NeedsHumanError")   # carried over, or a person has been told
+NOT_A_FAILURE = ("VisitBudgetSpent", "NeedsHumanError", "PostGone")   # carried over, a person told, or deleted
 
 
 def collection_complete(db, started_at):
@@ -51,7 +51,7 @@ def format_problems(db, started_at):
 
     visits, with_comments = db.execute(
         """SELECT COUNT(*), COALESCE(SUM(items_found > 0), 0) FROM runs
-           WHERE task = 'comments' AND started_at_utc >= ? AND COALESCE(error, '') NOT IN (?, ?)""",
+           WHERE task = 'comments' AND started_at_utc >= ? AND COALESCE(error, '') NOT IN (?, ?, ?)""",
         (started_at, *NOT_A_FAILURE)).fetchone()
 
     if visits >= 3 and not with_comments:

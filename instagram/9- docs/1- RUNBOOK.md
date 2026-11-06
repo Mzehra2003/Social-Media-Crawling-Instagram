@@ -64,7 +64,7 @@ Needs attention:
 ```
 - **API / Browser** = posts read by each collector (new and re-read)
 - **Mentions** = candidate posts by others found (fixed rules applied; the analysis then sets aside what names a bank only in passing)
-- **Comments** = comments collected (posts visited)
+- **Comments** = comments collected (posts visited). The line `Comments not shown by Instagram` below the table counts posts that showed none of the comments Instagram counts
 - `—` = not needed this run (e.g. stories already collected within 2 hours, no comments due)
 - **New posts / New stories** = items seen for the first time in this run
 - **Needs attention** lists anything to look at: API failures, posts not collected, failed stories, videos still missing, login or token problems. Stages after collecting, and the run audit, add theirs to **Needs attention after the analysis**.
@@ -163,6 +163,7 @@ Logs and screenshots older than 90 days are deleted automatically (`LOGS_KEPT_DA
 | `Haiku key rejected` | The Anthropic key in `instagram/.env` is wrong or no longer active | Fix the key in the Anthropic Console; the next run fills in what's missing |
 | `2- label_rules.yaml: …` (warning) | The keyword file has an entry likely to cause wrong matches (e.g. an unquoted `off`) | Fix the line the warning names |
 | `Visit limit (50) reached — remaining gaps carry over` | The browser's per-run limit was reached (normal after a gap, when many comments are due) | — the rest is done next run |
+| `Comments not shown by Instagram: N post(s) …` | Instagram counts comments on these posts but showed none, for example hidden ones. Each is visited again, up to 3 visits | — nothing can be done about it, so it isn't an alert |
 | `the post is no longer on Instagram` | The post was deleted or hidden. What's stored stays, and its comments aren't visited again | — |
 | `no active stories` | The bank has no story up right now | — |
 | `Gaps — stories: [] \| profiles: [] \| missing videos: 0 \| comments due: 0` + `0 page visits` | Nothing left for the browser to do | — |

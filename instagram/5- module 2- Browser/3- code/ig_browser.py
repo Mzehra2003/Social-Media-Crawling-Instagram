@@ -979,7 +979,7 @@ class BrowserCollector:
 
         except PostGone:
 
-            self.store.finish_run(run_id, 0, True)
+            self.store.finish_run(run_id, 0, True, "PostGone")
 
             log.info("   the post is no longer on Instagram: its comments won't be visited again")
 
