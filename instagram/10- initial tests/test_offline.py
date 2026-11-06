@@ -670,7 +670,7 @@ check("…until a later attempt collects them", audit.collection_complete(audite
 task("fab", "browser", "stories", 0, "VisitBudgetSpent")
 check("a visit limit reached is carried over, not a failure", audit.collection_complete(audited.db, START))
 for n in range(3):
-    task("adcb", "browser", "comments", 0, "0 items found — check account or data format", 0)
+    task("adcb", "browser", "comments", 1, None, 0)   # an empty visit isn't a failure on its own
 check("the audit reports comment visits that all came back empty: a possible format change",
       any("format may have changed" in p for p in audit.format_problems(audited.db, START)))
 config.REPORTS_DIR, config.EXPORT_FILE = os.path.join(TMP, "no_reports"), os.path.join(TMP, "no_excel.xlsx")

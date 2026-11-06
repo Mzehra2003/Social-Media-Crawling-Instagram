@@ -956,9 +956,9 @@ class BrowserCollector:
 
             records = await coro_factory()
 
-            # 0 posts on a profile usually means something broke;
-            # 0 stories or 0 new mentions can be normal
-            ok = bool(records) or task in ("stories", "mentions", "mention_comments")
+            # 0 posts on a profile usually means something broke. 0 stories, mentions or comments
+            # can be normal: Instagram counts comments it hides. A format change is caught run-wide (pipeline/audit.py)
+            ok = bool(records) or task in ("stories", "mentions", "comments", "mention_comments")
 
             error = None if ok else "0 items found — check account or data format"
 
@@ -1159,8 +1159,8 @@ class BrowserCollector:
 
                 comments = comments_from_captured(captured, handle)
 
-                if not comments:
-                    await self._debug_screenshot(page, bank, "comments")
+                if not comments:   # not marked as done, so the visit is tried again, up to COMMENT_VISIT_ATTEMPTS
+                    log.info("   Instagram showed none of this post's comments (hidden or removed)")
                     return []
 
                 new = self.store.save_comments(shortcode, bank["id"], comments)
