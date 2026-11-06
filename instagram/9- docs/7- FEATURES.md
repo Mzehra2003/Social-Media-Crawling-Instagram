@@ -156,6 +156,7 @@ Rules come first because they are instant, need no outside service, and every de
 | The text tables fail | The next run reads back to the same point, so no day's text is skipped |
 | A login check, or Meta refusing access | Reported, and not repeated: a person must act. The browser covers what it can |
 | A connection drops, or Meta reports a temporary error | Up to 3 tries, then the browser covers that bank |
+| One item comes back empty: no stories up, nothing new found, no comments shown | Normal, not a failure. Posts where Instagram counts comments but shows none are counted in the run summary and visited again, up to 3 visits |
 | Instagram changes what it sends | The run audit reports a whole kind of data missing. The raw responses are kept for comparison |
 | A post is deleted or hidden | Recorded as no longer available, and not visited again. What's stored stays |
 | A video can't be fetched | Tried while the post is under 14 days old |

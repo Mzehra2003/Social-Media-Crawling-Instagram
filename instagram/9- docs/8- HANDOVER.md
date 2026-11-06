@@ -59,6 +59,7 @@ The run time is set in UAE time (`RUN_TIME_UAE`) and converted to the machine's 
 | A few text rows `waiting for a translation` | Normal under 1%. Above that, the audit reports it. |
 | A dated copy of the Excel file | `instagram_data.xlsx` was open during the run. Close it, and the next run writes the usual file. |
 | 0 stories for a bank | Normal if the bank has none up. A failed collection is reported as failed. |
+| `Comments not shown by Instagram: N post(s)` | Normal. Instagram counts comments it doesn't show, such as hidden ones. Nothing to do. |
 
 **Anything else that needs action is listed by name** under **Needs attention** in the summary. Every message is explained in the [runbook](1-%20RUNBOOK.md#reading-the-output), and how each kind of failure is handled is in [Features](7-%20FEATURES.md#one-standard-for-every-run).
 
