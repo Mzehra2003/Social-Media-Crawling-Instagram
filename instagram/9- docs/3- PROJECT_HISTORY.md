@@ -110,12 +110,17 @@ An audit of the database showed that most tables were already protected by uniqu
 - **Rejected translations:** the next try is told what was wrong, and a text rejected 10 times isn't sent again.
 - **Run summary:** now records the runtime of each stage and what repeats in the content.
 - **Raw responses** are stored compressed, with every byte kept.
-- **One standard for every run:** a review of every module, by how each can fail. Every stage's result is now recorded, a stage gets one more try, and a day is finished only when posts and stories have arrived. Each run audits its own results. Failures that had been possible but unreported now have one defined response: see [Features](7-%20FEATURES.md#one-standard-for-every-run).
+- **One standard for every run:** a review of every module, by how each can fail. Every stage's result is now reported, a stage gets one more try, and a day is finished only when posts and stories have arrived. Each run audits its own results. Failures that had been possible but unreported now have one defined response: see [Features](7-%20FEATURES.md#one-standard-for-every-run).
 - **Handover:** [8- HANDOVER.md](8-%20HANDOVER.md), what a team needs to know when moving the crawler to its own machines.
 
 ### 2026-11-06 — Empty results, one rule
 
 - **One rule for an empty result:** one item coming back empty is normal, a whole kind of data missing is reported by the run audit, and errors are failures. Comment visits now follow it like stories and searches: a post where Instagram counts comments but shows none is counted in the run summary, not reported as a failure. Deleted posts are recorded by name, so the audit doesn't read them as a format change.
+
+### 2026-11-10 — Catching up after a weekend of stopped runs
+
+- **Runs of 7–9 Nov were stopped before they finished.** Stories from those days expired, as stories do after 24 hours. Posts, engagement, comments and posts by others were caught up by the next run.
+- **Catch-up run:** the hourly task finished the day at its second attempt, in 108 minutes. All five banks were collected with no failed task, every image and video in range was read, the data check was clean and the run audit found 0 problems.
 
 ---
 

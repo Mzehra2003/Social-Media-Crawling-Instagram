@@ -5,7 +5,7 @@ The prototype is complete: one command (`python "instagram/3- main.py"`) runs th
 **Already in place, in the code:**
 - every record stored exactly once, with a data check after every run ([5- DEDUPLICATION.md](5-%20DEDUPLICATION.md));
 - hard rules, so a bad file, a Meta error or a rejected translation can't store wrong data;
-- **one standard for every run:** every stage's result recorded, one more try, and a self-audit at the end ([7- FEATURES.md](7-%20FEATURES.md#one-standard-for-every-run));
+- **one standard for every run:** every stage's result reported, one more try, and a self-audit at the end ([7- FEATURES.md](7-%20FEATURES.md#one-standard-for-every-run));
 - **the daily run, registered with one command** (`--schedule`), trying every hour until that day's run has finished, with one run at a time, and `--status` to check it;
 - **noise control** on posts and comments by others: fixed rules, then a relevance check by Haiku;
 - **personal numbers masked** before text is stored in the text tables or sent to the LLM, and **every LLM call logged** with a unique ID, input, output, model and cost;

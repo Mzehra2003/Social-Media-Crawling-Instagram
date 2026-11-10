@@ -144,7 +144,7 @@ Rules come first because they are instant, need no outside service, and every de
 - **Proven by:** IDs unique across all calls; the recorded total matches a recalculation from the tokens.
 
 ### One standard for every run
-- **What:** every stage is treated the same way. Each has a time limit and its result is recorded. A stage after collecting gets one more try at once, and if it still fails the team is told and the run carries on. A day is finished only when every bank's posts and stories have been collected.
+- **What:** every stage is treated the same way. Each has a time limit, and its result is reported in the run summary (`8- data/logs/summary_<date>.log`). Collection tasks are also recorded one row each in the `runs` table. A stage after collecting gets one more try at once, and if it still fails the team is told and the run carries on. A day is finished only when every bank's posts and stories have been collected.
 - **Why:** a stage that failed silently would look like a good run. Stories that failed at 09:00 would expire before the next day's run, so the hourly retry applies until they arrive, up to 3 attempts.
 - **Purpose:** one predictable behaviour whatever goes wrong, without changing code for each new failure.
 - **How each kind of failure is handled:**
@@ -168,13 +168,13 @@ Rules come first because they are instant, need no outside service, and every de
 | Disk space is low, or Meta's token is about to expire | Reported before the run, at under 5 GB or 14 days |
 
 - **Limits:** a change by Instagram can still need the collector updated, and a new kind of failure can still appear. The aim is that it's reported on the day by name, with the evidence kept, and doesn't lose stored data.
-- **Proven by:** `test_offline.py` and `test_analysis.py` cover each row above that doesn't need a live failure, including a step that fails once, a step that fails twice, failed stories, and a check that crashes. Not yet seen in a live run.
+- **Proven by:** `test_offline.py` and `test_analysis.py` cover each row above that doesn't need a live failure, including a step that fails once, a step that fails twice, failed stories, and a check that crashes. Live on 2026-11-10: after a weekend of interrupted runs, the hourly task finished the day at its second attempt, with every stage through and 0 problems found by the audit.
 
 ### Run audit
 - **What:** at the end of every run, and any time with `3- main.py --audit`, `pipeline/audit.py` checks the results. It covers whether a whole kind of data went missing, this run's text rows, their metadata and files, personal numbers, translations waiting, downloads, media reading, Haiku's answers and calls, intel, reports and Excel.
 - **Why:** the same questions need answering after every run, so the system answers them itself, the same way each time.
 - **Purpose:** what needs attention appears in the run summary and the alert. Nobody has to go looking.
-- **Proven by:** `test_offline.py`; run on the live data of 2026-11-05 with 0 problems.
+- **Proven by:** `test_offline.py`; run on the live data of 2026-11-05 with 0 problems, and at the end of the runs of 2026-11-06 and 2026-11-10, also with 0. On 2026-11-10 an independent check agreed: no failed tasks, every raw file compressed, every image and video in range read, 0 personal numbers in the text rows.
 
 ### Data check
 - **What:** after every run, `pipeline/integrity.py` confirms no key is stored twice and no row has lost its parent, and reports what repeats in the content.
